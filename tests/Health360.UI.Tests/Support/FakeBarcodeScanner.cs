@@ -14,10 +14,14 @@ public sealed class FakeBarcodeScanner : IBarcodeScanner
 
     public int Scans { get; private set; }
 
+    /// <summary>When set, the scan fails with it, as when the camera can't start.</summary>
+    public Exception? Throws { get; set; }
+
     public async Task<BarcodeScan> ScanAsync()
     {
         Scans++;
         if (Gate is { } gate) await gate.Task.ConfigureAwait(false);
+        if (Throws is { } failure) throw failure;
         return Next;
     }
 }

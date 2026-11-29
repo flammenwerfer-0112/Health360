@@ -15,13 +15,14 @@ internal sealed class BarcodeScanPage : ContentPage
     private readonly CameraView camera;
     private bool closing;
 
-    public BarcodeScanPage()
+    public BarcodeScanPage(CameraFacing facing)
     {
         Title = "Scan a barcode";
         BackgroundColor = Colors.Black;
         camera = new CameraView
         {
             BarcodeSymbologies = Retail,
+            CameraFacing = facing,
             // Only what is in the preview, so a code at the edge of the sensor isn't read unseen.
             ViewfinderMode = true,
             TapToFocusEnabled = true,
@@ -32,7 +33,7 @@ internal sealed class BarcodeScanPage : ContentPage
 
         var hint = new Label
         {
-            Text = "Point the camera at the barcode. It is read as soon as it is in view.",
+            Text = "Point the camera at the barcode. It is read as soon as it is in view. If the picture stays dark, another app may be using the camera: cancel and type the code.",
             TextColor = Colors.White,
             HorizontalTextAlignment = TextAlignment.Center,
             Margin = new Thickness(16, 12),

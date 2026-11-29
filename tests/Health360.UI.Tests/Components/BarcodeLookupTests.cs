@@ -539,6 +539,67 @@ public sealed class BarcodeLookupTests : AppTestContext
     }
 
     [Fact]
+    public async Task A_scan_that_fails_says_so_and_replaces_an_earlier_offer()
+    {
+        App.Scanner.IsAvailable = true;
+        App.BarcodeSources.Add(new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) });
+        var cut = await FoodAsync();
+        await TypeAsync(cut, "#new-food-name", "Soup");
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => cut.Find("#fill-from-match"), Wait);
+
+        App.Scanner.Throws = new InvalidOperationException("camera");
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Contains("The camera couldn't scan", cut.Find("[role=alert]").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Empty(cut.FindAll("#fill-from-match"));
+        Assert.Empty(cut.FindAll("#barcode-note"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_scan_that_ends_after_the_profile_changed_is_dropped(bool backToTheFirst)
+    {
+        App.Scanner.IsAvailable = true;
+        App.Scanner.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        App.Scanner.Next = BarcodeScan.Scanned(Upc);
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        var scan = ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#scan-barcode").HasAttribute("disabled")), Wait);
+
+        // The signed-in user's profile is replaced while the camera is open (and, in the second case, put back).
+        const string other = "0192f0c0-0000-7000-8000-000000000002";
+        await ReplaceProfileAsync(ProfileId, other);
+        // That profile isn't in the household, so New food says so once the tab follows it.
+        cut.WaitForAssertion(() => Assert.Contains("hasn't synced", cut.Find("[aria-labelledby=new-food-title]").TextContent, StringComparison.Ordinal), Wait);
+        if (backToTheFirst)
+        {
+            await ReplaceProfileAsync(other, ProfileId);
+            cut.WaitForAssertion(() => cut.Find("#new-food-name"), Wait);
+        }
+
+        App.Scanner.Gate.SetResult();
+        await scan;
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#scan-barcode").HasAttribute("disabled")), Wait);
+
+        // The code read for the earlier profile isn't filled in or looked up for this one.
+        Assert.Equal("", Value(cut, "#food-barcode"));
+        Assert.Empty(cut.FindAll("#barcode-note"));
+        Assert.Empty(off.Asked);
+    }
+
+    private Task ReplaceProfileAsync(string from, string to) => App.Database.Db.WriteTransaction(async tx =>
+    {
+        await tx.Execute("DELETE FROM profiles WHERE id = ?", [from]);
+        await tx.Execute(
+            "INSERT INTO profiles (id, user_id, display_name, unit_prefs, onboarded_at, timezone, currency) VALUES (?, ?, 'Alex', '{\"energy\":\"kcal\"}', '2026-10-29T08:00:00.000Z', 'UTC', 'USD')",
+            [to, App.Auth.UserId]);
+    });
+
+    [Fact]
     public async Task While_the_camera_is_open_the_scan_and_look_up_buttons_wait()
     {
         App.Scanner.IsAvailable = true;

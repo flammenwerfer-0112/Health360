@@ -1094,7 +1094,7 @@
         {
             if (started != generation) return;
             LogReadFailed(Logger, "camera scan", x.GetType().Name);
-            status = null;
+            ClearBarcodeOutcome();
             error = "The camera couldn't scan. Try again, or type the code.";
             return;
         }

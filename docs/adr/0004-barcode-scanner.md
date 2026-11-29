@@ -22,6 +22,7 @@ Scan with **BarcodeScanning.Native.Maui** (3.1.0), shown as a native camera page
 
 - One package (and, on Android, its CameraX and ML Kit dependencies) joins the MAUI app's dependency and update surface. The bundled ML Kit model makes the Android app a few megabytes larger.
 - The CameraX and ML Kit packages import the same `.aar` twice, so the Android build warns XA4301 for each duplicated native library. The MAUI project suppresses only that warning, only on Android.
+- On Windows the library catches a camera that fails to start and only writes a debug message, so the page can't tell. The scanner checks Windows' camera privacy setting before opening the page, on Windows 10 2004 and later where that check exists. The page also says that a dark preview may mean another app has the camera. Android opens the rear camera, or the front one on a device that has only that.
 - Real scanning, camera permission prompts and Windows webcams are checked on devices. The core test suite covers the shared parts: the code mapping, UPC-E expansion and the Food tab's handling of each scan outcome.
 
 **Revisit this decision** if the package stops tracking new .NET MAUI releases, if Windows scanning proves unreliable on common webcams, or if label OCR's in-app camera ([FEATURES.md](../FEATURES.md)) needs a camera page that should be shared with the scanner.
