@@ -1,6 +1,7 @@
 #if DEBUG
 using Microsoft.Extensions.Logging;
 #endif
+using Health360.LocalDb;
 using Health360.Maui.Data;
 using Health360.UI;
 using Health360.UI.Auth;
@@ -17,10 +18,12 @@ public static class MauiProgram
 
         builder.Services.AddMauiBlazorWebView();
         builder.Services.AddSingleton(AppEndpoints.FromBuild());
+        builder.Services.AddSingleton(AppEndpoints.ApiFromBuild());
         builder.Services.AddSingleton<ISessionStore, SecureSessionStore>();
         builder.Services.AddSingleton<IPhotoCapture, MauiPhotoCapture>();
         builder.Services.AddSingleton<IRestNotifications, MauiRestNotifications>();
         builder.Services.AddMauiLocalDatabase();
+        builder.Services.AddApiClient();
         builder.Services.AddHealth360Ui();
 
 #if DEBUG

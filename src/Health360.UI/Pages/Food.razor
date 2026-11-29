@@ -881,7 +881,8 @@
                 break;
             case BarcodeLookupStatus.Online:
                 // Saving an online match as a household food isn't built yet: its values are entered from the label.
-                barcodeNote = $"{SourceName(found.Match!.Source)} lists this as {found.Match.Name}, but it can't be saved from there yet. " +
+                barcodeNote = $"{SourceName(found.Match!.Source)} lists this" +
+                    (found.Match.Name.Length > 0 ? $" as {found.Match.Name}" : " without a name") + ", but it can't be saved from there yet. " +
                     "Add it from the label under New food; the barcode is filled in.";
                 foodBarcode = asked;
                 break;

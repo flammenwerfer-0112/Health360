@@ -1,0 +1,52 @@
+<Project>
+
+  <!--
+    Fails the build when a server address the app sends tokens to is not an absolute https:// address,
+    or http:// to this machine (localhost, 127.0.0.0/8, [::1]), or carries a user name or password.
+    The task's rule is EndpointPolicy.IsAllowed in Health360.LocalDb, line for line and through the
+    same System.Uri parser, so an address the build accepts is never refused at run time (where a
+    refused address leaves the whole build unconnected). Keep the two in step. Android refuses remote
+    cleartext on its own; Windows doesn't. For a server on another machine, use HTTPS or an SSH tunnel
+    to localhost.
+  -->
+  <UsingTask TaskName="Health360CheckEndpoint" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Endpoints ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Refused ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var refused = new System.Collections.Generic.List<Microsoft.Build.Framework.ITaskItem>();
+        foreach (var endpoint in Endpoints)
+        {
+            System.Uri address;
+            var allowed = System.Uri.TryCreate((endpoint.GetMetadata("Value") ?? "").Trim(), System.UriKind.Absolute, out address)
+                && string.IsNullOrEmpty(address.UserInfo)
+                && (address.Scheme == System.Uri.UriSchemeHttps || (address.Scheme == System.Uri.UriSchemeHttp && address.IsLoopback));
+            if (!allowed)
+            {
+                refused.Add(endpoint);
+            }
+        }
+
+        Refused = refused.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="Health360CheckEndpoints" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_Health360Endpoint Include="Health360SupabaseUrl" Value="$(Health360SupabaseUrl)" />
+      <_Health360Endpoint Include="Health360PowerSyncUrl" Value="$(Health360PowerSyncUrl)" />
+      <_Health360Endpoint Include="Health360ApiUrl" Value="$(Health360ApiUrl)" />
+    </ItemGroup>
+    <Health360CheckEndpoint Endpoints="@(_Health360Endpoint)">
+      <Output TaskParameter="Refused" ItemName="_Health360RefusedEndpoint" />
+    </Health360CheckEndpoint>
+    <Error
+      Condition="'@(_Health360RefusedEndpoint)' != ''"
+      Code="H360001"
+      Text="%(_Health360RefusedEndpoint.Identity) must be an https:// address, or http:// to localhost or 127.0.0.1, with no user name or password. Tokens are sent to it, so plain HTTP to another machine is refused; see docs/phase0b.md, &quot;Running the app&quot;." />
+  </Target>
+
+</Project>

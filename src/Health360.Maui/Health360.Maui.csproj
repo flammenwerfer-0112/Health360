@@ -32,19 +32,22 @@
   </PropertyGroup>
 
   <!--
-    Where the app signs in and syncs. Override with -p: or environment variables of the same name
-    (docs/phase0b.md, "Running the app"). The defaults are the local stack; the Android emulator reaches
-    it at 10.0.2.2 (AppEndpoints). The key is the publishable (anon) key, never the service-role key.
+    Where the app signs in, syncs and calls the API (Health360.Server). Override with -p: or environment
+    variables of the same name (docs/phase0b.md, "Running the app"). The defaults are the local stack and
+    the API's local port; the Android emulator reaches them at 10.0.2.2 (AppEndpoints). The key is the
+    publishable (anon) key, never the service-role key.
   -->
   <PropertyGroup>
     <Health360SupabaseUrl Condition="'$(Health360SupabaseUrl)' == ''">http://127.0.0.1:54321</Health360SupabaseUrl>
     <Health360PowerSyncUrl Condition="'$(Health360PowerSyncUrl)' == ''">http://127.0.0.1:8080</Health360PowerSyncUrl>
+    <Health360ApiUrl Condition="'$(Health360ApiUrl)' == ''">http://127.0.0.1:5080</Health360ApiUrl>
   </PropertyGroup>
 
   <ItemGroup>
     <AssemblyMetadata Include="Health360.SupabaseUrl" Value="$(Health360SupabaseUrl)" />
     <AssemblyMetadata Include="Health360.SupabaseApiKey" Value="$(Health360SupabaseApiKey)" />
     <AssemblyMetadata Include="Health360.PowerSyncUrl" Value="$(Health360PowerSyncUrl)" />
+    <AssemblyMetadata Include="Health360.ApiUrl" Value="$(Health360ApiUrl)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -64,5 +67,7 @@
     <ProjectReference Include="..\Health360.LocalDb\Health360.LocalDb.csproj" />
     <ProjectReference Include="..\Health360.UI\Health360.UI.csproj" />
   </ItemGroup>
+
+  <Import Project="EndpointCheck.targets" />
 
 </Project>
