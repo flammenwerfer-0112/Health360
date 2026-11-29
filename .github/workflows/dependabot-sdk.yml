@@ -1,0 +1,57 @@
+name: Dependabot SDK update
+
+# Dependabot's dotnet-sdk updates change only global.json. With the SDK pinned exactly, the
+# lock files must change with it (docs/phase0b.md), so this job runs tools/ci/sync-sdk-pin.sh
+# on the Dependabot branch, pushes the result, and starts CI on that commit: a push made with
+# GITHUB_TOKEN does not trigger pull_request workflows by itself.
+
+on:
+  pull_request:
+    paths: [global.json]
+
+concurrency:
+  group: dependabot-sdk-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync lock files and dev container to the new SDK
+    # Only Dependabot's own branches in this repository: the job gets write access.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the refreshed files to the Dependabot branch
+      actions: write # start CI on the pushed commit
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      HEAD_REF: ${{ github.head_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: bash tools/ci/sync-sdk-pin.sh
+      - name: Commit and push
+        id: push
+        run: |
+          if git diff --quiet; then
+            echo "Nothing to update."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "Refresh lock files and dev container for SDK $(jq -r '.sdk.version' global.json)"
+          git push origin "HEAD:$HEAD_REF"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Run CI on the pushed commit
+        if: steps.push.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF"

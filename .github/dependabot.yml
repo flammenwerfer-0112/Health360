@@ -1,0 +1,25 @@
+version: 2
+updates:
+  # The .NET SDK pinned in global.json. Dependabot changes only global.json; the
+  # "Dependabot SDK update" workflow (dependabot-sdk.yml) then refreshes the lock files
+  # and the other places that name the SDK, and starts CI on the result.
+  # Patch releases only: a new major or minor version is a deliberate upgrade, and a new
+  # feature band (10.0.4xx -> 10.0.5xx) also needs a new MAUI workload set, which the
+  # workflow refuses to guess (docs/phase0b.md).
+  - package-ecosystem: dotnet-sdk
+    directory: /
+    schedule:
+      # SDK patches usually ship on the second Tuesday of the month.
+      interval: weekly
+      day: wednesday
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+
+  # Actions used by the workflows in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

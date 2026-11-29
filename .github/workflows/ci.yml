@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Started by dependabot-sdk.yml after it pushes refreshed lock files to a Dependabot branch.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
