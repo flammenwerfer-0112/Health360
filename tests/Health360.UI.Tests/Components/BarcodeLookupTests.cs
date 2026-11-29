@@ -251,6 +251,74 @@ public sealed class BarcodeLookupTests : AppTestContext
         Assert.Equal(("", "", "96385074", ""), (Value(cut, "#new-food-name"), Value(cut, "#new-food-brand"), Value(cut, "#new-food-barcode"), Value(cut, "#new-food-energy")));
     }
 
+    [Fact]
+    public async Task A_later_lookup_keeps_what_the_member_typed_and_an_invalid_code_leaves_the_form_alone()
+    {
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Equal("Tomato soup", Value(cut, "#new-food-name")), Wait);
+        await TypeAsync(cut, "#new-food-name", "My soup");
+        await TypeAsync(cut, "#new-food-protein", "2");
+
+        // A misread code changes nothing under New food.
+        await LookUpAsync(cut, "036000291453");
+        cut.WaitForAssertion(() => Assert.Contains("doesn't read right", cut.Find("[role=alert]").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(("My soup", "Acme", Upc, Text(40.1, "0.#")), (Value(cut, "#new-food-name"), Value(cut, "#new-food-brand"), Value(cut, "#new-food-barcode"), Value(cut, "#new-food-energy")));
+
+        // A code found nowhere clears the earlier match's values but keeps the member's.
+        off.Answer = BarcodeStepResult.NotFound;
+        await LookUpAsync(cut, "96385074");
+        cut.WaitForAssertion(() => Assert.Contains("the barcode is filled in", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(("My soup", "", "96385074", "", "2", "", "g"),
+            (Value(cut, "#new-food-name"), Value(cut, "#new-food-brand"), Value(cut, "#new-food-barcode"), Value(cut, "#new-food-energy"),
+                Value(cut, "#new-food-protein"), Value(cut, "#new-food-fat"), Value(cut, "#new-food-basis")));
+        Assert.Empty(cut.FindAll("#new-food-serving"));
+    }
+
+    [Fact]
+    public async Task A_match_arriving_after_the_member_typed_is_offered_rather_than_filled_in()
+    {
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup), Gate = new() };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        await TypeAsync(cut, "#food-barcode", Upc);
+        var lookup = SubmitAsync(cut, "#look-up-barcode");
+        // Asked doesn't render, so the test waits for the source itself.
+        await off.Started.Task.WaitAsync(Wait, Xunit.TestContext.Current.CancellationToken);
+        await TypeAsync(cut, "#new-food-name", "Soup from the shop");
+        off.Gate.SetResult();
+        await lookup;
+
+        cut.WaitForAssertion(() => Assert.Contains("New food has changes of yours", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(("Soup from the shop", "", ""), (Value(cut, "#new-food-name"), Value(cut, "#new-food-energy"), Value(cut, "#new-food-barcode")));
+
+        await ClickAsync(cut, "#fill-from-match");
+        cut.WaitForAssertion(() => Assert.Equal("Tomato soup", Value(cut, "#new-food-name")), Wait);
+        Assert.Equal((Upc, Text(40.1, "0.#")), (Value(cut, "#new-food-barcode"), Value(cut, "#new-food-energy")));
+        Assert.Contains("filled in under New food", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
+        Assert.Empty(cut.FindAll("#fill-from-match"));
+    }
+
+    [Fact]
+    public async Task A_unit_change_after_the_lookup_shows_the_energy_again_in_the_new_unit_and_saves_the_match_value()
+    {
+        App.BarcodeSources.Add(new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) });
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Equal(Text(40.1, "0.#"), Value(cut, "#new-food-energy")), Wait);
+        await App.Database.Db.Execute("UPDATE profiles SET unit_prefs = '{\"energy\":\"kJ\"}' WHERE id = ?", [ProfileId]);
+        cut.WaitForAssertion(() => Assert.Equal(Text(167.9, "0.#"), Value(cut, "#new-food-energy")), Wait);
+
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        Assert.Equal(Per100(40.123456), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
+    }
+
     private static readonly BarcodeMatch Soup = new(
         BarcodeSource.OpenFoodFacts, "36000291452", "00036000291452", "Tomato soup", "Acme", FoodBasis.Volume, 40.123456, 1, 7.25, 0.3333, 250);
 
@@ -269,10 +337,18 @@ public sealed class BarcodeLookupTests : AppTestContext
 
         public List<string> Asked { get; } = [];
 
-        public Task<BarcodeStepResult> FindAsync(string gtin, CancellationToken cancellationToken)
+        /// <summary>When set, the answer waits until it completes, like a slow network.</summary>
+        public TaskCompletionSource? Gate { get; init; }
+
+        /// <summary>Completes when the source is first asked.</summary>
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<BarcodeStepResult> FindAsync(string gtin, CancellationToken cancellationToken)
         {
             Asked.Add(gtin);
-            return Task.FromResult(Answer);
+            Started.TrySetResult();
+            if (Gate is { } gate) await gate.Task.WaitAsync(cancellationToken);
+            return Answer;
         }
     }
 }
