@@ -37,6 +37,7 @@ public static class UiServices
         services.AddSingleton<WorkoutService>();
         services.AddSingleton<FoodService>();
         services.TryAddSingleton<IRestNotifications, InAppRestNotifications>();
+        services.TryAddSingleton<IBarcodeScanner, NoBarcodeScanner>();
         services.AddSingleton<RestTimerService>();
         return services;
     }

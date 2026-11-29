@@ -42,4 +42,30 @@ public static class Gtin
         var check = (10 - (sum % 10)) % 10;
         return check == digits[^1] - '0' ? digits.PadLeft(14, '0') : null;
     }
+
+    /// <summary>
+    /// The UPC-A that a UPC-E symbol encodes, or null when <paramref name="upcE"/> is not one. A UPC-E is 8 digits:
+    /// number system 0 or 1, six digits and the UPC-A's check digit; the zeros suppressed from the UPC-A depend on the
+    /// sixth digit (GS1 General Specifications, UPC-E zero suppression). A scanner reports which symbology it read,
+    /// and the caller expands only a UPC-E: the same 8 digits read as an EAN-8 are another product.
+    /// </summary>
+    public static string? ExpandUpcE(string? upcE)
+    {
+        var code = upcE?.Trim();
+        if (code is not { Length: 8 } || code[0] is not ('0' or '1') || !code.All(char.IsAsciiDigit))
+        {
+            return null;
+        }
+
+        var d = code.AsSpan(1, 6);
+        var body = d[5] switch
+        {
+            '0' or '1' or '2' => $"{d[0]}{d[1]}{d[5]}0000{d[2]}{d[3]}{d[4]}",
+            '3' => $"{d[0]}{d[1]}{d[2]}00000{d[3]}{d[4]}",
+            '4' => $"{d[0]}{d[1]}{d[2]}{d[3]}00000{d[4]}",
+            _ => $"{d[0]}{d[1]}{d[2]}{d[3]}{d[4]}0000{d[5]}",
+        };
+        var upcA = code[0] + body + code[7];
+        return Normalize(upcA) is null ? null : upcA;
+    }
 }

@@ -7,10 +7,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Progress photos: the camera through MediaPicker. The photo library uses the system picker. MAUI's capture also
-         needs storage write on Android 7 to 12L (API 24 to 32) and throws without it; later versions ignore it. -->
+         needs storage write on Android 7 to 12L (API 24 to 32) and throws without it; later versions ignore it.
+         The barcode scanner (BarcodeScanPage) uses the same camera permission; it doesn't vibrate, so no VIBRATE. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <!-- Declaring CAMERA makes Play require a camera; the app works without one (it offers choosing a photo). -->
+    <!-- Declaring CAMERA makes Play require a camera; the app works without one (it offers choosing a photo, and typing a
+         barcode). -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <queries>

@@ -21,4 +21,26 @@ public class GtinTests
     [InlineData("0360002914a2")]
     [InlineData("-36000291452")]
     public void Invalid_codes_are_null(string? code) => Assert.Null(Gtin.Normalize(code));
+
+    [Theory]
+    [InlineData("01234505", "012000003455")] // sixth digit 0, 1 or 2: the manufacturer's last digit
+    [InlineData("01234531", "012300000451")] // sixth digit 3
+    [InlineData("01234543", "012340000053")] // sixth digit 4
+    [InlineData("01234565", "012345000065")] // sixth digit 5 to 9: the product's last digit
+    [InlineData("11234562", "112345000062")] // number system 1
+    [InlineData(" 01234565 ", "012345000065")]
+    public void A_upc_e_expands_to_its_upc_a(string upcE, string upcA)
+    {
+        Assert.Equal(upcA, Gtin.ExpandUpcE(upcE));
+        Assert.NotNull(Gtin.Normalize(upcA));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("01234566")] // wrong check digit
+    [InlineData("21234565")] // number system 2 is not a UPC-E
+    [InlineData("0123456")]
+    [InlineData("012345650")]
+    [InlineData("0123456a")]
+    public void Anything_else_is_not_a_upc_e(string? code) => Assert.Null(Gtin.ExpandUpcE(code));
 }
