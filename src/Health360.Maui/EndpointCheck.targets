@@ -1,0 +1,25 @@
+<Project>
+
+  <!--
+    Fails the build when a server address the app sends tokens to is not HTTPS, or plain HTTP to this
+    machine (localhost, 127.0.0.0/8, [::1]): the same rule as Health360.LocalDb's EndpointPolicy, which
+    also guards the app at run time. Android refuses remote cleartext on its own; Windows doesn't.
+    Use an HTTPS address, or an SSH tunnel to localhost, for a server on another machine.
+  -->
+  <PropertyGroup>
+    <_Health360AllowedEndpoint>^(?i)(https://[^\s/?#@]+|http://(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\])(:\d{1,5})?)([/?#]\S*)?$</_Health360AllowedEndpoint>
+  </PropertyGroup>
+
+  <Target Name="Health360CheckEndpoints" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <_Health360Endpoint Include="Health360SupabaseUrl" Value="$(Health360SupabaseUrl)" />
+      <_Health360Endpoint Include="Health360PowerSyncUrl" Value="$(Health360PowerSyncUrl)" />
+      <_Health360Endpoint Include="Health360ApiUrl" Value="$(Health360ApiUrl)" />
+    </ItemGroup>
+    <Error
+      Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(_Health360Endpoint.Value)', '$(_Health360AllowedEndpoint)'))"
+      Code="H360001"
+      Text="%(_Health360Endpoint.Identity) must be an https:// address, or http:// to localhost or 127.0.0.1 (got '%(_Health360Endpoint.Value)'). Tokens are sent to it, so plain HTTP to another machine is refused; see docs/phase0b.md, &quot;Running the app&quot;." />
+  </Target>
+
+</Project>

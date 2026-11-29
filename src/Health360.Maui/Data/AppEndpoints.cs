@@ -6,17 +6,19 @@ namespace Health360.Maui.Data;
 /// <summary>
 /// Where this build syncs, signs in and calls the API, set at build time (<c>Health360SupabaseUrl</c>,
 /// <c>Health360SupabaseApiKey</c>, <c>Health360PowerSyncUrl</c>, <c>Health360ApiUrl</c>; see docs/phase0b.md).
-/// None of these are secrets: the key is the publishable (anon) key, never the service-role key.
+/// None of these are secrets: the key is the publishable (anon) key, never the service-role key. Each address must
+/// be HTTPS, or plain HTTP to this machine (<see cref="EndpointPolicy"/>); the build refuses any other, and if one
+/// gets through anyway the app treats itself as not connected rather than send tokens in the clear.
 /// </summary>
 public static class AppEndpoints
 {
-    public static SyncEndpoints FromBuild() => new(
-        ForDevice(new Uri(Read("Health360.SupabaseUrl"))),
-        Read("Health360.SupabaseApiKey"),
-        ForDevice(new Uri(Read("Health360.PowerSyncUrl"))));
+    private static readonly Lazy<(SyncEndpoints Sync, ApiEndpoint Api)> Settings = new(() => EndpointPolicy.FromSettings(
+        Read("Health360.SupabaseUrl"), Read("Health360.SupabaseApiKey"), Read("Health360.PowerSyncUrl"), Read("Health360.ApiUrl"), ForDevice));
+
+    public static SyncEndpoints FromBuild() => Settings.Value.Sync;
 
     /// <summary>The address of <c>Health360.Server</c>.</summary>
-    public static ApiEndpoint ApiFromBuild() => new(ForDevice(new Uri(Read("Health360.ApiUrl"))));
+    public static ApiEndpoint ApiFromBuild() => Settings.Value.Api;
 
     private static string Read(string key) =>
         typeof(AppEndpoints).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()

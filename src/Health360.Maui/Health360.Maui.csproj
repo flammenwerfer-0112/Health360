@@ -68,4 +68,6 @@
     <ProjectReference Include="..\Health360.UI\Health360.UI.csproj" />
   </ItemGroup>
 
+  <Import Project="EndpointCheck.targets" />
+
 </Project>
