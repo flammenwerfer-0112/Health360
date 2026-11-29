@@ -44,8 +44,9 @@ public sealed class MauiBarcodeScanner : IBarcodeScanner
     }
 
     /// <summary>
-    /// The camera to scan with, or null when there is none: the rear camera where there is one, else the front one
-    /// (some tablets have only that), since the scanner page opens the rear camera unless told otherwise.
+    /// The camera to scan with, or null when there is none it can open: the rear camera where there is one, else the
+    /// front one (some tablets have only that). The scanner library selects only by facing, so a device whose only
+    /// camera is an external one counts as having none, rather than opening a back camera that isn't there.
     /// </summary>
     private static async Task<CameraFacing?> CameraAsync()
     {
@@ -57,13 +58,7 @@ public sealed class MauiBarcodeScanner : IBarcodeScanner
             return CameraFacing.Back;
         }
 
-        if (packages?.HasSystemFeature(PackageManager.FeatureCameraFront) == true)
-        {
-            return CameraFacing.Front;
-        }
-
-        // An external camera only: the scanner's default selection.
-        return packages?.HasSystemFeature(PackageManager.FeatureCameraAny) == true ? CameraFacing.Back : null;
+        return packages?.HasSystemFeature(PackageManager.FeatureCameraFront) == true ? CameraFacing.Front : null;
 #elif WINDOWS
         return (await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture)).Count > 0 ? CameraFacing.Back : null;
 #else
