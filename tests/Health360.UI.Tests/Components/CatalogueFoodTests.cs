@@ -31,6 +31,10 @@ public sealed class CatalogueFoodTests : AppTestContext
 
     private static string CopyId => FoodCopy.IdFor(Guid.Parse(Household), Guid.Parse(Chicken)).ToString("D");
 
+    // The Food tab's search box renders before the household has loaded from its watch; "Use" needs the household (it
+    // says the household hasn't synced without it), and the new-food form renders only once it is there.
+    private const string HouseholdLoaded = "#new-food-name";
+
     private async Task<IRenderedComponent<Routes>> OpenAsync(string route, string ready)
     {
         await SignedInAndOnboardedAsync("{\"energy\":\"kcal\"}");
@@ -51,7 +55,7 @@ public sealed class CatalogueFoodTests : AppTestContext
     [Fact]
     public async Task A_catalogue_food_is_copied_into_the_household_and_logged_from_the_Food_tab()
     {
-        var cut = await OpenAsync("food", "#food-search");
+        var cut = await OpenAsync("food", HouseholdLoaded);
 
         await TypeAsync(cut, "#food-search", "chicken");
         cut.WaitForAssertion(() => Assert.Contains("Chicken breast", cut.Find("#catalogue-results").TextContent, StringComparison.Ordinal), Wait);
@@ -84,7 +88,7 @@ public sealed class CatalogueFoodTests : AppTestContext
     public async Task A_catalogue_that_cannot_be_searched_says_so_and_household_foods_still_show()
     {
         App.Catalogue.Status = CatalogueSearchStatus.Unavailable;
-        var cut = await OpenAsync("food", "#food-search");
+        var cut = await OpenAsync("food", HouseholdLoaded);
 
         await TypeAsync(cut, "#food-search", "chicken");
         cut.WaitForAssertion(() => Assert.Contains("couldn't be searched", cut.Find("#catalogue-note").TextContent, StringComparison.Ordinal), Wait);
@@ -124,7 +128,7 @@ public sealed class CatalogueFoodTests : AppTestContext
     public async Task Another_households_copy_does_not_hide_the_catalogue_food_from_the_household_adding_it()
     {
         const string Cabin = "0192f0c0-0000-7000-8000-0000000000a2";
-        var cut = await OpenAsync("food", "#food-search");
+        var cut = await OpenAsync("food", HouseholdLoaded);
         await App.Database.Db.WriteTransaction(async tx =>
         {
             await tx.Execute("INSERT INTO households (id, name) VALUES (?, 'Cabin')", [Cabin]);
@@ -172,7 +176,7 @@ public sealed class CatalogueFoodTests : AppTestContext
     [Fact]
     public async Task A_copy_beyond_the_household_results_limit_stays_reachable_through_its_catalogue_row()
     {
-        var cut = await OpenAsync("food", "#food-search");
+        var cut = await OpenAsync("food", HouseholdLoaded);
         var copyId = await FoodLibrary.CopyFromCatalogueAsync(App.Database.Db, Household, ChickenBreast(), App.Clock);
         // 20 household foods that sort before the copy fill the household results, so the copy isn't listed.
         await App.Database.Db.WriteTransaction(async tx =>
