@@ -365,6 +365,14 @@
     private FoodRow[] barcodeResults = [];
     private string foodEnergy = "", foodProtein = "", foodCarbohydrate = "", foodFat = "";
 
+    // What an online barcode match filled into the new-food form, unrounded. A field still showing the text it was
+    // filled with is saved with the match's own value rather than the rounded number shown.
+    private sealed record Prefill(
+        string EnergyText, EnergyUnit EnergyUnit, double? Kcal,
+        string ProteinText, double? Protein, string CarbohydrateText, double? Carbohydrate, string FatText, double? Fat);
+
+    private Prefill? prefill;
+
     protected override void OnInitialized()
     {
         Profiles.Changed += ProfileChanged;
@@ -821,10 +829,15 @@
         if (string.IsNullOrEmpty(householdId)) throw new ArgumentException("Choose a household first.");
         var per = NumberText.Parse(foodPer) ?? throw new ArgumentException("Enter the amount the values are for as a number.");
         FoodBases.TryParse(foodBasis, out var basis);
-        var energy = Optional(foodEnergy, "energy");
+        var filled = prefill;
+        var kcal = filled is not null && foodEnergy == filled.EnergyText && Foods.UnitPrefs.Energy == filled.EnergyUnit
+            ? filled.Kcal
+            : Optional(foodEnergy, "energy") is { } e ? ToKcal(e) : null;
         PortionInput[] portions = string.IsNullOrWhiteSpace(foodPortion) ? [] : [new PortionInput(foodPortion.Trim(), per)];
-        var input = new FoodInput(foodName, string.IsNullOrWhiteSpace(foodBrand) ? null : foodBrand, basis, per,
-            energy is { } e ? ToKcal(e) : null, Optional(foodProtein, "protein"), Optional(foodCarbohydrate, "carbohydrate"), Optional(foodFat, "fat"), portions)
+        var input = new FoodInput(foodName, string.IsNullOrWhiteSpace(foodBrand) ? null : foodBrand, basis, per, kcal,
+            filled is not null && foodProtein == filled.ProteinText ? filled.Protein : Optional(foodProtein, "protein"),
+            filled is not null && foodCarbohydrate == filled.CarbohydrateText ? filled.Carbohydrate : Optional(foodCarbohydrate, "carbohydrate"),
+            filled is not null && foodFat == filled.FatText ? filled.Fat : Optional(foodFat, "fat"), portions)
         {
             Barcode = string.IsNullOrWhiteSpace(foodBarcode) ? null : foodBarcode.Trim(),
         };
@@ -839,7 +852,8 @@
 
     /// <summary>
     /// Barcode lookup (<see cref="BarcodeLookup"/>): a household food with the code is offered for logging; otherwise
-    /// the new-food form is given the code, so the food is found by it next time.
+    /// the new-food form is given the code, so the food is found by it next time, and an online match's values too, to be
+    /// checked against the label and saved as the household's own food.
     /// </summary>
     private async Task LookUpBarcodeAsync()
     {
@@ -868,6 +882,9 @@
 
         // Looked up for an earlier profile: nothing of it is shown to the next one.
         if (started != generation) return;
+
+        // An earlier match's values are for another product.
+        if (prefill is not null) ClearNewFood();
         switch (found.Status)
         {
             case BarcodeLookupStatus.InvalidCode:
@@ -880,11 +897,12 @@
                 barcodeResults = [.. found.HouseholdFoods];
                 break;
             case BarcodeLookupStatus.Online:
-                // Saving an online match as a household food isn't built yet: its values are entered from the label.
-                barcodeNote = $"{SourceName(found.Match!.Source)} lists this" +
-                    (found.Match.Name.Length > 0 ? $" as {found.Match.Name}" : " without a name") + ", but it can't be saved from there yet. " +
-                    "Add it from the label under New food; the barcode is filled in.";
-                foodBarcode = asked;
+                var match = found.Match!;
+                Fill(match, asked);
+                barcodeNote = $"{SourceName(match.Source)} lists this" + (match.Name.Length > 0 ? $" as {match.Name}" : " without a name") +
+                    ". Its values per 100 are filled in under New food: " + (match.Name.Length > 0 ? "" : "add a name, ") +
+                    "check them against the label, then save it for your household." +
+                    (match.ServingSize is { } serving ? $" One serving is {FieldText(serving, "0.##")} {FoodBases.Code(match.Basis)}." : "");
                 break;
             default:
                 barcodeNote = "None of your household's foods has this barcode." + NotFoundOnline(found) +
@@ -893,6 +911,34 @@
                 break;
         }
     }
+
+    /// <summary>
+    /// Fills the new-food form from an online match, as entered values per 100 g or ml: the food is saved like one
+    /// copied from a label (source custom, unverified), with the code as it was typed.
+    /// </summary>
+    private void Fill(BarcodeMatch match, string code)
+    {
+        var unit = Foods.UnitPrefs.Energy;
+        var energy = match.Energy is { } kcal
+            ? FieldText(unit == EnergyUnit.Kilojoule ? Conversion.Convert(kcal, Unit.Kilocalorie, Unit.Kilojoule) : kcal, "0.#")
+            : "";
+        prefill = new Prefill(energy, unit, match.Energy, Grams(match.Protein), match.Protein,
+            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat);
+        foodName = match.Name;
+        foodBrand = match.Brand ?? "";
+        foodBarcode = code;
+        foodPer = "100";
+        foodBasis = FoodBases.Code(match.Basis);
+        foodPortion = "";
+        foodEnergy = prefill.EnergyText;
+        foodProtein = prefill.ProteinText;
+        foodCarbohydrate = prefill.CarbohydrateText;
+        foodFat = prefill.FatText;
+
+        static string Grams(double? grams) => grams is { } g ? FieldText(g, "0.##") : "";
+    }
+
+    private static string FieldText(double value, string format) => value.ToString(format, CultureInfo.CurrentCulture);
 
     private static string NotFoundOnline(BarcodeLookupResult found) =>
         found.OnlineSources == 0 ? " Looking barcodes up online isn't available yet."
@@ -952,6 +998,7 @@
         foodName = foodBrand = foodBarcode = foodPortion = foodEnergy = foodProtein = foodCarbohydrate = foodFat = "";
         foodPer = "100";
         foodBasis = "g";
+        prefill = null;
     }
 
     /// <summary>A blank field is unknown; anything else must be a number.</summary>

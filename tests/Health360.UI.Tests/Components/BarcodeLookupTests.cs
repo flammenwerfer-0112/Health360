@@ -22,6 +22,11 @@ public sealed class BarcodeLookupTests : AppTestContext
     private async Task<IRenderedComponent<Routes>> FoodAsync()
     {
         await SignedInAndOnboardedAsync("{\"energy\":\"kcal\"}");
+        return await FoodPageAsync();
+    }
+
+    private async Task<IRenderedComponent<Routes>> FoodPageAsync()
+    {
         await App.Database.Db.WriteTransaction(async tx =>
         {
             await tx.Execute("INSERT INTO households (id, name) VALUES (?, 'Home')", [Household]);
@@ -115,7 +120,7 @@ public sealed class BarcodeLookupTests : AppTestContext
     }
 
     [Fact]
-    public async Task An_online_source_that_cannot_answer_is_named_and_a_match_is_reported_but_not_saved()
+    public async Task An_online_source_that_cannot_answer_is_named_and_a_match_is_filled_in_but_not_saved_until_confirmed()
     {
         var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Unavailable };
         var usda = new FakeSource(BarcodeSource.UsdaBranded) { Answer = BarcodeStepResult.NotFound };
@@ -139,8 +144,90 @@ public sealed class BarcodeLookupTests : AppTestContext
             BarcodeSource.OpenFoodFacts, "36000291452", "00036000291452", "", null, FoodBasis.Mass, 40, 1, 7, 1, null));
         await LookUpAsync(cut, Upc);
         cut.WaitForAssertion(() => Assert.Contains("Open Food Facts lists this without a name", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Contains("add a name", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
+        Assert.Equal("", cut.Find("#new-food-name").GetAttribute("value"));
+        Assert.Equal(Text(40, "0.#"), cut.Find("#new-food-energy").GetAttribute("value"));
+
+        // Nothing is saved until the form is confirmed, and a nameless food is refused like a typed one.
+        Assert.Empty(await FoodLibrary.SearchAsync(App.Database.Db, "", 5));
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("[role=alert]"), Wait);
         Assert.Empty(await FoodLibrary.SearchAsync(App.Database.Db, "", 5));
     }
+
+    [Fact]
+    public async Task An_online_match_is_saved_with_its_own_values_as_a_household_food_and_found_by_its_barcode_next_time()
+    {
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Contains("Open Food Facts lists this as Tomato soup", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Contains($"One serving is {Text(250, "0.##")} ml.", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
+        Assert.Equal(
+            ("Tomato soup", "Acme", Upc, "100", "ml", Text(40.1, "0.#"), "1", Text(7.25, "0.##"), Text(0.33, "0.##")),
+            (Value(cut, "#new-food-name"), Value(cut, "#new-food-brand"), Value(cut, "#new-food-barcode"), Value(cut, "#new-food-per"),
+                Value(cut, "#new-food-basis"), Value(cut, "#new-food-energy"), Value(cut, "#new-food-protein"),
+                Value(cut, "#new-food-carbohydrate"), Value(cut, "#new-food-fat")));
+
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+
+        // Saved as entered from a label, with the match's unrounded values rather than the rounded ones shown.
+        var food = Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5));
+        Assert.Equal(("custom", Household, "Tomato soup", "Acme", Upc, "ml"), (food.Source, food.HouseholdId, food.Name, food.Brand, food.Barcode, food.Basis));
+        Assert.Equal(Per100(40.123456), food.Energy100);
+        Assert.Equal(Per100(0.3333), food.Fat100);
+
+        // Found on the device from then on: the online source isn't asked again.
+        await LookUpAsync(cut, Ean13);
+        cut.WaitForAssertion(() => Assert.Contains("Tomato soup", cut.Find("#log-food-form").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Single(off.Asked);
+    }
+
+    [Fact]
+    public async Task In_kilojoules_an_unchanged_energy_keeps_the_match_value_and_an_edited_field_is_read_as_typed()
+    {
+        App.BarcodeSources.Add(new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) });
+        await SignedInAndOnboardedAsync("{\"energy\":\"kJ\"}");
+        var cut = await FoodPageAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Equal(Text(167.9, "0.#"), Value(cut, "#new-food-energy")), Wait);
+        await TypeAsync(cut, "#new-food-protein", "2");
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+
+        var food = Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5));
+        Assert.Equal((Per100(40.123456), Per100(2)), (food.Energy100, food.Protein100));
+    }
+
+    [Fact]
+    public async Task A_later_lookup_that_finds_nothing_clears_the_earlier_match_from_the_form()
+    {
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Equal("Tomato soup", Value(cut, "#new-food-name")), Wait);
+
+        off.Answer = BarcodeStepResult.NotFound;
+        await LookUpAsync(cut, "96385074");
+        cut.WaitForAssertion(() => Assert.Contains("It isn't listed online either.", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(("", "", "96385074", ""), (Value(cut, "#new-food-name"), Value(cut, "#new-food-brand"), Value(cut, "#new-food-barcode"), Value(cut, "#new-food-energy")));
+    }
+
+    private static readonly BarcodeMatch Soup = new(
+        BarcodeSource.OpenFoodFacts, "36000291452", "00036000291452", "Tomato soup", "Acme", FoodBasis.Volume, 40.123456, 1, 7.25, 0.3333, 250);
+
+    private static string Value(IRenderedComponent<Routes> cut, string selector) => cut.Find(selector).GetAttribute("value") ?? "";
+
+    private static string Text(double value, string format) => value.ToString(format, System.Globalization.CultureInfo.CurrentCulture);
+
+    // How a value entered for 100 g or ml is stored (FoodInput.Per100 with an amount of 100).
+    private static double Per100(double value) => value * 100 / 100;
 
     private sealed class FakeSource(BarcodeSource source) : IBarcodeOnlineSource
     {
