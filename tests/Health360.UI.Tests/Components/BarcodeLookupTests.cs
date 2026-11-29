@@ -1,6 +1,7 @@
 using Bunit;
 using Health360.Contracts.Nutrition;
 using Health360.Domain.Nutrition;
+using Health360.Domain.Units;
 using Health360.LocalDb;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -377,6 +378,25 @@ public sealed class BarcodeLookupTests : AppTestContext
         await SubmitAsync(cut, "#save-food");
         cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
         Assert.Equal(Per100(40.123456), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
+    }
+
+    [Fact]
+    public async Task An_energy_the_member_typed_is_saved_as_typed_after_a_unit_change()
+    {
+        App.BarcodeSources.Add(new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) });
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Equal(Text(40.1, "0.#"), Value(cut, "#new-food-energy")), Wait);
+        // Typed as the converted text, which the match's own energy would also show once the unit is kJ.
+        await TypeAsync(cut, "#new-food-energy", Text(167.9, "0.#"));
+        await App.Database.Db.Execute("UPDATE profiles SET unit_prefs = '{\"energy\":\"kJ\"}' WHERE id = ?", [ProfileId]);
+        cut.WaitForAssertion(() => Assert.Contains("Energy (kJ)", cut.Find("#new-food-form").TextContent, StringComparison.Ordinal), Wait);
+
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        var typed = Conversion.Convert(167.9, Unit.Kilojoule, Unit.Kilocalorie);
+        Assert.Equal(Per100(typed), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
     }
 
     private static readonly BarcodeMatch Soup = new(

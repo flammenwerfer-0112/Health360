@@ -862,7 +862,9 @@
         var per = NumberText.Parse(foodPer) ?? throw new ArgumentException("Enter the amount the values are for as a number.");
         FoodBases.TryParse(foodBasis, out var basis);
         var filled = prefill;
-        var kcal = filled is not null && foodEnergy == filled.EnergyText && Foods.UnitPrefs.Energy == filled.EnergyUnit
+        // The match's kcal only for a field the app filled and the member left alone (see SyncEnergyUnit).
+        var kcal = filled is not null && foodEnergy == filled.EnergyText && appForm.Energy == filled.EnergyText
+            && Foods.UnitPrefs.Energy == filled.EnergyUnit
             ? filled.Kcal
             : Optional(foodEnergy, "energy") is { } e ? ToKcal(e) : null;
         List<PortionInput> portions = string.IsNullOrWhiteSpace(foodPortion) ? [] : [new PortionInput(foodPortion.Trim(), per)];
