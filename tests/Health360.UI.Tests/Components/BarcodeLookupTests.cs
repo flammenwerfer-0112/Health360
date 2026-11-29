@@ -179,11 +179,43 @@ public sealed class BarcodeLookupTests : AppTestContext
         Assert.Equal(("custom", Household, "Tomato soup", "Acme", Upc, "ml"), (food.Source, food.HouseholdId, food.Name, food.Brand, food.Barcode, food.Basis));
         Assert.Equal(Per100(40.123456), food.Energy100);
         Assert.Equal(Per100(0.3333), food.Fat100);
+        Assert.Equal("[{\"name\":\"1 serving\",\"amount\":250}]", food.Portions);
 
-        // Found on the device from then on: the online source isn't asked again.
+        // Found on the device from then on (the online source isn't asked again), and logged by its serving.
         await LookUpAsync(cut, Ean13);
         cut.WaitForAssertion(() => Assert.Contains("Tomato soup", cut.Find("#log-food-form").TextContent, StringComparison.Ordinal), Wait);
         Assert.Single(off.Asked);
+        Assert.Equal("portion:1 serving", Value(cut, "#food-unit"));
+        await TypeAsync(cut, "#food-amount", "1");
+        await SubmitAsync(cut, "#log-food");
+        cut.WaitForAssertion(() => Assert.Contains("Tomato soup", cut.Find(".food-entry").TextContent, StringComparison.Ordinal), Wait);
+        var entry = Assert.Single(await FoodLog.DayAsync(App.Database.Db, ProfileId, Today));
+        Assert.Equal(("barcode", Per100(40.123456) * 250 / 100), (entry.EntryMethod, entry.Energy!.Value));
+    }
+
+    [Fact]
+    public async Task The_serving_is_left_out_when_unticked_or_when_the_basis_is_changed()
+    {
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#new-food-serving").HasAttribute("checked")), Wait);
+        await ChangeAsync(cut, "#new-food-basis", "g");
+        Assert.Empty(cut.FindAll("#new-food-serving"));
+        await ChangeAsync(cut, "#new-food-basis", "ml");
+        await CheckAsync(cut, "#new-food-serving", false);
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        Assert.Equal("[]", Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Portions);
+
+        // A match without a serving size offers none, and its note doesn't mention one.
+        off.Answer = BarcodeStepResult.Found(Soup with { Gtin = "00000096385074", ServingSize = null });
+        await LookUpAsync(cut, "96385074");
+        cut.WaitForAssertion(() => Assert.Equal("Tomato soup", Value(cut, "#new-food-name")), Wait);
+        Assert.Empty(cut.FindAll("#new-food-serving"));
+        Assert.DoesNotContain("serving", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -298,6 +298,10 @@
                         </div>
                     </div>
                     <div class="field"><label for="new-food-portion">Name that amount as a portion (optional, such as "1 slice")</label><input id="new-food-portion" @bind="foodPortion" @bind:event="oninput" /></div>
+                    @if (OfferedServing is { } serving)
+                    {
+                        <label class="check"><input type="checkbox" id="new-food-serving" @bind="keepServing" /> Also save @ServingPortion (@FieldText(serving, "0.##") @foodBasis) as a portion</label>
+                    }
                     <div class="field"><label for="new-food-energy">Energy (@EnergyUnitName)</label><input id="new-food-energy" inputmode="decimal" @bind="foodEnergy" @bind:event="oninput" /></div>
                     <div class="field"><label for="new-food-protein">Protein (g)</label><input id="new-food-protein" inputmode="decimal" @bind="foodProtein" @bind:event="oninput" /></div>
                     <div class="field"><label for="new-food-carbohydrate">Carbohydrate (g)</label><input id="new-food-carbohydrate" inputmode="decimal" @bind="foodCarbohydrate" @bind:event="oninput" /></div>
@@ -369,9 +373,19 @@
     // filled with is saved with the match's own value rather than the rounded number shown.
     private sealed record Prefill(
         string EnergyText, EnergyUnit EnergyUnit, double? Kcal,
-        string ProteinText, double? Protein, string CarbohydrateText, double? Carbohydrate, string FatText, double? Fat);
+        string ProteinText, double? Protein, string CarbohydrateText, double? Carbohydrate, string FatText, double? Fat,
+        string Basis, double? Serving);
 
     private Prefill? prefill;
+    private bool keepServing = true;
+
+    // The portion a match's serving size is saved as.
+    private const string ServingPortion = "1 serving";
+
+    // A match's serving, in g or ml of its basis: offered only while the form keeps that basis, since the same number
+    // means something else in the other one.
+    private double? OfferedServing =>
+        prefill is { Serving: { } serving } p && foodBasis == p.Basis && serving > 0 && serving <= 100000 ? serving : null;
 
     protected override void OnInitialized()
     {
@@ -833,7 +847,12 @@
         var kcal = filled is not null && foodEnergy == filled.EnergyText && Foods.UnitPrefs.Energy == filled.EnergyUnit
             ? filled.Kcal
             : Optional(foodEnergy, "energy") is { } e ? ToKcal(e) : null;
-        PortionInput[] portions = string.IsNullOrWhiteSpace(foodPortion) ? [] : [new PortionInput(foodPortion.Trim(), per)];
+        List<PortionInput> portions = string.IsNullOrWhiteSpace(foodPortion) ? [] : [new PortionInput(foodPortion.Trim(), per)];
+        if (keepServing && OfferedServing is { } serving && !portions.Any(p => p.Name == ServingPortion))
+        {
+            portions.Add(new PortionInput(ServingPortion, serving));
+        }
+
         var input = new FoodInput(foodName, string.IsNullOrWhiteSpace(foodBrand) ? null : foodBrand, basis, per, kcal,
             filled is not null && foodProtein == filled.ProteinText ? filled.Protein : Optional(foodProtein, "protein"),
             filled is not null && foodCarbohydrate == filled.CarbohydrateText ? filled.Carbohydrate : Optional(foodCarbohydrate, "carbohydrate"),
@@ -902,7 +921,7 @@
                 barcodeNote = $"{SourceName(match.Source)} lists this" + (match.Name.Length > 0 ? $" as {match.Name}" : " without a name") +
                     ". Its values per 100 are filled in under New food: " + (match.Name.Length > 0 ? "" : "add a name, ") +
                     "check them against the label, then save it for your household." +
-                    (match.ServingSize is { } serving ? $" One serving is {FieldText(serving, "0.##")} {FoodBases.Code(match.Basis)}." : "");
+                    (OfferedServing is { } serving ? $" One serving is {FieldText(serving, "0.##")} {foodBasis}." : "");
                 break;
             default:
                 barcodeNote = "None of your household's foods has this barcode." + NotFoundOnline(found) +
@@ -914,7 +933,8 @@
 
     /// <summary>
     /// Fills the new-food form from an online match, as entered values per 100 g or ml: the food is saved like one
-    /// copied from a label (source custom, unverified), with the code as it was typed.
+    /// copied from a label (source custom, unverified), with the code as it was typed and, unless unticked, the match's
+    /// serving as a portion.
     /// </summary>
     private void Fill(BarcodeMatch match, string code)
     {
@@ -923,7 +943,8 @@
             ? FieldText(unit == EnergyUnit.Kilojoule ? Conversion.Convert(kcal, Unit.Kilocalorie, Unit.Kilojoule) : kcal, "0.#")
             : "";
         prefill = new Prefill(energy, unit, match.Energy, Grams(match.Protein), match.Protein,
-            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat);
+            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat, FoodBases.Code(match.Basis), match.ServingSize);
+        keepServing = true;
         foodName = match.Name;
         foodBrand = match.Brand ?? "";
         foodBarcode = code;
