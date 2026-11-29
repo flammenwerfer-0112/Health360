@@ -63,7 +63,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - run: dotnet workload install maui-windows --version 10.0.403
+      # maui-android too: on Windows the project also targets net10.0-android, and restore evaluates
+      # every target framework even when the build passes -f.
+      - run: dotnet workload install maui-windows maui-android --version 10.0.403
       - run: dotnet build src/Health360.Maui -c Release -f net10.0-windows10.0.19041.0 -p:ContinuousIntegrationBuild=true
 
   database:
