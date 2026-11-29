@@ -481,12 +481,61 @@ public sealed class BarcodeLookupTests : AppTestContext
         await ClickAsync(cut, "#scan-barcode");
         cut.WaitForAssertion(() => Assert.Contains("No camera was found", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
 
+        // Cancelling changes nothing: the last line stays, and no code is filled in.
         App.Scanner.Next = BarcodeScan.Cancelled;
         await ClickAsync(cut, "#scan-barcode");
         cut.WaitForAssertion(() => Assert.Equal(3, App.Scanner.Scans), Wait);
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("#barcode-note")), Wait);
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#scan-barcode").HasAttribute("disabled")), Wait);
+        Assert.Contains("No camera was found", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
         Assert.Equal(("", ""), (Value(cut, "#food-barcode"), Value(cut, "#new-food-barcode")));
         Assert.Empty(cut.FindAll("[role=alert]"));
+    }
+
+    [Fact]
+    public async Task A_cancelled_scan_leaves_the_earlier_lookup_as_it_was()
+    {
+        App.Scanner.IsAvailable = true;
+        App.BarcodeSources.Add(new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) });
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Contains("filled in under New food", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+
+        App.Scanner.Next = BarcodeScan.Cancelled;
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Equal(1, App.Scanner.Scans), Wait);
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#scan-barcode").HasAttribute("disabled")), Wait);
+        Assert.Contains("filled in under New food", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
+        Assert.Equal(("Tomato soup", Upc), (Value(cut, "#new-food-name"), Value(cut, "#food-barcode")));
+    }
+
+    [Fact]
+    public async Task A_scan_that_cannot_run_replaces_an_earlier_offer_and_list()
+    {
+        App.Scanner.IsAvailable = true;
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        // A match offered behind its button, because the member had typed in New food.
+        await TypeAsync(cut, "#new-food-name", "Soup");
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => cut.Find("#fill-from-match"), Wait);
+
+        App.Scanner.Next = BarcodeScan.NoPermission;
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Contains("isn't allowed to use the camera", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Empty(cut.FindAll("#fill-from-match"));
+
+        // Two household foods listed for a code, then a device without a camera: the list goes too.
+        await FoodLibrary.AddAsync(App.Database.Db, Household, new FoodInput("Cola", null, FoodBasis.Volume, 100, 42, 0, 10.6, 0, []) { Barcode = Ean13 }, App.Clock);
+        await FoodLibrary.AddAsync(App.Database.Db, Household, new FoodInput("Cola zero", null, FoodBasis.Volume, 100, 0.3, 0, 0, 0, []) { Barcode = Ean13 }, App.Clock);
+        await LookUpAsync(cut, Ean13);
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("#barcode-results li").Count), Wait);
+        App.Scanner.Next = BarcodeScan.NoCamera;
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Contains("No camera was found", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Empty(cut.FindAll("#barcode-results li"));
     }
 
     [Fact]

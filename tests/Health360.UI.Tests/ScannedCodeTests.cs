@@ -19,6 +19,7 @@ public sealed class ScannedCodeTests
     [InlineData("", false)]
     [InlineData("036000291453", false)] // wrong check digit: a misread
     [InlineData("01234566", true)] // a UPC-E with a wrong check digit
+    [InlineData("01234503", true)] // a misread UPC-E whose digits happen to be a valid EAN-8
     [InlineData("https://example.com", false)]
     public void Anything_else_is_not_read(string? value, bool isUpcE) => Assert.Null(ScannedCode.FromRetail(value, isUpcE));
 }

@@ -1082,7 +1082,7 @@
     private async Task ScanBarcodeAsync()
     {
         if (busy || watchedProfile is null || watchedProfile != Foods.ProfileId) return;
-        error = status = barcodeNote = null;
+        // What is on screen stays until the scan's outcome is known, so a cancelled scan changes nothing.
         var started = generation;
         BarcodeScan scan;
         busy = true;
@@ -1094,6 +1094,7 @@
         {
             if (started != generation) return;
             LogReadFailed(Logger, "camera scan", x.GetType().Name);
+            status = null;
             error = "The camera couldn't scan. Try again, or type the code.";
             return;
         }
@@ -1111,14 +1112,24 @@
                 await LookUpBarcodeAsync();
                 break;
             case BarcodeScanStatus.NoPermission:
+                ClearBarcodeOutcome();
                 barcodeNote = "Health360 isn't allowed to use the camera. Allow it in the system settings to scan, or type the code.";
                 break;
             case BarcodeScanStatus.NoCamera:
+                ClearBarcodeOutcome();
                 barcodeNote = "No camera was found to scan with. Type the code instead.";
                 break;
             default:
                 break;
         }
+    }
+
+    /// <summary>An earlier lookup's line, list and offer, replaced by a scan that couldn't run.</summary>
+    private void ClearBarcodeOutcome()
+    {
+        error = status = barcodeNote = null;
+        barcodeResults = [];
+        offeredMatch = null;
     }
 
     private static string NotFoundOnline(BarcodeLookupResult found) =>

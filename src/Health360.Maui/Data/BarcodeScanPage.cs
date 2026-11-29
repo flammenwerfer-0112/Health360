@@ -58,8 +58,11 @@ internal sealed class BarcodeScanPage : ContentPage
 
     protected override void OnDisappearing()
     {
+        // Closed some other way (the window, say): the scan ends without a code, and a detection already queued is
+        // dropped rather than closing whatever is on screen now.
+        closing = true;
+        camera.OnDetectionFinished -= Detected;
         camera.CameraEnabled = false;
-        // Closed some other way (the window, say): the scan ends without a code.
         result.TrySetResult(null);
         base.OnDisappearing();
     }
@@ -72,6 +75,11 @@ internal sealed class BarcodeScanPage : ContentPage
 
     private void Detected(object? sender, OnDetectionFinishedEventArg e)
     {
+        if (closing)
+        {
+            return;
+        }
+
         foreach (var barcode in e.BarcodeResults)
         {
             var value = string.IsNullOrEmpty(barcode.RawValue) ? barcode.DisplayValue : barcode.RawValue;
@@ -93,6 +101,10 @@ internal sealed class BarcodeScanPage : ContentPage
         closing = true;
         camera.CameraEnabled = false;
         result.TrySetResult(code);
-        await Navigation.PopModalAsync().ConfigureAwait(true);
+        // Only this page: never another modal that has opened on top or replaced it.
+        if (Navigation.ModalStack is [.., var top] && ReferenceEquals(top, this))
+        {
+            await Navigation.PopModalAsync().ConfigureAwait(true);
+        }
     }
 }

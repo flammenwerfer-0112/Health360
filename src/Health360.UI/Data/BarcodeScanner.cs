@@ -59,9 +59,10 @@ public static class ScannedCode
             return null;
         }
 
-        if (isUpcE && Gtin.ExpandUpcE(digits) is { } upcA)
+        // An 8-digit UPC-E that fails its check is a misread, never retried as the EAN-8 with the same digits.
+        if (isUpcE && digits.Length == 8)
         {
-            return upcA;
+            return Gtin.ExpandUpcE(digits);
         }
 
         return Gtin.Normalize(digits) is null ? null : digits;
