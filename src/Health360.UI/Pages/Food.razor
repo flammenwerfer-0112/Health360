@@ -378,18 +378,18 @@
     private sealed record Prefill(
         string EnergyText, EnergyUnit EnergyUnit, double? Kcal,
         string ProteinText, double? Protein, string CarbohydrateText, double? Carbohydrate, string FatText, double? Fat,
-        string Basis, double? Serving);
+        string Basis, double? Serving, string Gtin);
 
     private Prefill? prefill;
     private bool keepServing = true;
 
     // The new-food form's fields. The app writes only to a field still holding what it last put there (blank, or a
-    // match's values); anything else is the member's own typing, which a lookup doesn't overwrite.
+    // match's values); anything else is the member's own, typed or unticked, which a lookup doesn't overwrite.
     private sealed record FormFields(
         string Name, string Brand, string Barcode, string Per, string Basis, string Portion,
-        string Energy, string Protein, string Carbohydrate, string Fat);
+        string Energy, string Protein, string Carbohydrate, string Fat, bool KeepServing);
 
-    private static readonly FormFields BlankForm = new("", "", "", "100", "g", "", "", "", "", "");
+    private static readonly FormFields BlankForm = new("", "", "", "100", "g", "", "", "", "", "", true);
     private FormFields appForm = BlankForm;
 
     // A match not filled in because the form held the member's changes; filled in only when they ask.
@@ -942,6 +942,12 @@
                 offeredCode = asked;
                 barcodeNote = Listed(offeredMatch) + ". New food has changes of yours, so its values weren't filled in.";
                 break;
+            // The same code again, with nothing found this time (a source unreachable, say): the values already filled
+            // in for it are still this product's, so they stay for the member to review.
+            case BarcodeLookupStatus.NotFound when prefill is { } filled && filled.Gtin == found.Gtin:
+                barcodeNote = "None of your household's foods has this barcode." + NotFoundOnline(found) +
+                    " The values filled in earlier for it are still under New food.";
+                break;
             default:
                 var coded = ForgetMatch(asked);
                 barcodeNote = "None of your household's foods has this barcode." + NotFoundOnline(found) +
@@ -978,32 +984,35 @@
     {
         var current = CurrentForm();
         var app = appForm;
-        string Next(string now, string set, string blank) => now == set ? blank : now;
-        string Owned(string now, string set, string next) => now == set ? next : set;
+        static T Next<T>(T now, T set, T blank) => EqualityComparer<T>.Default.Equals(now, set) ? blank : now;
+        static T Owned<T>(T now, T set, T next) => EqualityComparer<T>.Default.Equals(now, set) ? next : set;
         var next = new FormFields(
             Next(current.Name, app.Name, BlankForm.Name), Next(current.Brand, app.Brand, BlankForm.Brand),
             Next(current.Barcode, app.Barcode, code), Next(current.Per, app.Per, BlankForm.Per),
             Next(current.Basis, app.Basis, BlankForm.Basis), Next(current.Portion, app.Portion, BlankForm.Portion),
             Next(current.Energy, app.Energy, BlankForm.Energy), Next(current.Protein, app.Protein, BlankForm.Protein),
-            Next(current.Carbohydrate, app.Carbohydrate, BlankForm.Carbohydrate), Next(current.Fat, app.Fat, BlankForm.Fat));
+            Next(current.Carbohydrate, app.Carbohydrate, BlankForm.Carbohydrate), Next(current.Fat, app.Fat, BlankForm.Fat),
+            Next(current.KeepServing, app.KeepServing, BlankForm.KeepServing));
         appForm = new FormFields(
             Owned(current.Name, app.Name, next.Name), Owned(current.Brand, app.Brand, next.Brand),
             Owned(current.Barcode, app.Barcode, next.Barcode), Owned(current.Per, app.Per, next.Per),
             Owned(current.Basis, app.Basis, next.Basis), Owned(current.Portion, app.Portion, next.Portion),
             Owned(current.Energy, app.Energy, next.Energy), Owned(current.Protein, app.Protein, next.Protein),
-            Owned(current.Carbohydrate, app.Carbohydrate, next.Carbohydrate), Owned(current.Fat, app.Fat, next.Fat));
+            Owned(current.Carbohydrate, app.Carbohydrate, next.Carbohydrate), Owned(current.Fat, app.Fat, next.Fat),
+            Owned(current.KeepServing, app.KeepServing, next.KeepServing));
         SetForm(next);
         prefill = null;
         return current.Barcode == app.Barcode;
     }
 
     private FormFields CurrentForm() =>
-        new(foodName, foodBrand, foodBarcode, foodPer, foodBasis, foodPortion, foodEnergy, foodProtein, foodCarbohydrate, foodFat);
+        new(foodName, foodBrand, foodBarcode, foodPer, foodBasis, foodPortion, foodEnergy, foodProtein, foodCarbohydrate, foodFat, keepServing);
 
     private void SetForm(FormFields form)
     {
         (foodName, foodBrand, foodBarcode, foodPer, foodBasis, foodPortion) = (form.Name, form.Brand, form.Barcode, form.Per, form.Basis, form.Portion);
         (foodEnergy, foodProtein, foodCarbohydrate, foodFat) = (form.Energy, form.Protein, form.Carbohydrate, form.Fat);
+        keepServing = form.KeepServing;
     }
 
     /// <summary>
@@ -1039,7 +1048,7 @@
         var unit = Foods.UnitPrefs.Energy;
         var energy = match.Energy is { } kcal ? EnergyText(kcal, unit) : "";
         prefill = new Prefill(energy, unit, match.Energy, Grams(match.Protein), match.Protein,
-            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat, FoodBases.Code(match.Basis), match.ServingSize);
+            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat, FoodBases.Code(match.Basis), match.ServingSize, match.Gtin);
         keepServing = true;
         foodName = match.Name;
         foodBrand = match.Brand ?? "";

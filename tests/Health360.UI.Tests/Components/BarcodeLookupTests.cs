@@ -341,6 +341,44 @@ public sealed class BarcodeLookupTests : AppTestContext
         Assert.Equal((typed, ""), (Value(cut, "#new-food-energy"), Value(cut, "#new-food-name")));
     }
 
+    [Fact]
+    public async Task Unticking_the_serving_is_the_member_s_choice_which_a_repeat_lookup_does_not_undo()
+    {
+        App.BarcodeSources.Add(new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) });
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#new-food-serving").HasAttribute("checked")), Wait);
+        await CheckAsync(cut, "#new-food-serving", false);
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Contains("New food has changes of yours", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.False(cut.Find("#new-food-serving").HasAttribute("checked"));
+        Assert.NotEmpty(cut.FindAll("#fill-from-match"));
+    }
+
+    [Fact]
+    public async Task Retrying_the_same_code_while_the_source_is_unreachable_keeps_its_filled_in_values()
+    {
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Equal("Tomato soup", Value(cut, "#new-food-name")), Wait);
+
+        off.Answer = BarcodeStepResult.Unavailable;
+        await LookUpAsync(cut, Ean13);
+        cut.WaitForAssertion(() => Assert.Contains("still under New food", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Contains("Open Food Facts couldn't be reached", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
+        Assert.Equal(("Tomato soup", Upc, Text(40.1, "0.#")), (Value(cut, "#new-food-name"), Value(cut, "#new-food-barcode"), Value(cut, "#new-food-energy")));
+        Assert.True(cut.Find("#new-food-serving").HasAttribute("checked"));
+
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        Assert.Equal(Per100(40.123456), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
+    }
+
     private static readonly BarcodeMatch Soup = new(
         BarcodeSource.OpenFoodFacts, "36000291452", "00036000291452", "Tomato soup", "Acme", FoodBasis.Volume, 40.123456, 1, 7.25, 0.3333, 250);
 
