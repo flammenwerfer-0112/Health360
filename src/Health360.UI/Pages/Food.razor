@@ -1015,8 +1015,14 @@
         var unit = Foods.UnitPrefs.Energy;
         if (prefill is not { } p || p.EnergyUnit == unit) return;
         var text = p.Kcal is { } kcal ? EnergyText(kcal, unit) : "";
-        if (foodEnergy == p.EnergyText) foodEnergy = text;
-        if (appForm.Energy == p.EnergyText) appForm = appForm with { Energy = text };
+        // Only an untouched field moves to the new text, and with it what the app counts as its own: a member's value
+        // stays theirs, even one that happens to read like the converted text.
+        if (foodEnergy == p.EnergyText && appForm.Energy == p.EnergyText)
+        {
+            foodEnergy = text;
+            appForm = appForm with { Energy = text };
+        }
+
         prefill = p with { EnergyText = text, EnergyUnit = unit };
     }
 

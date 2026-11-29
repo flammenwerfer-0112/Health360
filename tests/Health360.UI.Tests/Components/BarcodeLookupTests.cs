@@ -319,6 +319,28 @@ public sealed class BarcodeLookupTests : AppTestContext
         Assert.Equal(Per100(40.123456), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
     }
 
+    [Fact]
+    public async Task An_energy_the_member_typed_stays_theirs_across_a_unit_change_and_a_later_lookup()
+    {
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Equal(Text(40.1, "0.#"), Value(cut, "#new-food-energy")), Wait);
+        // Typed as the converted text, before the unit changes to kJ.
+        var typed = Text(167.9, "0.#");
+        await TypeAsync(cut, "#new-food-energy", typed);
+        await App.Database.Db.Execute("UPDATE profiles SET unit_prefs = '{\"energy\":\"kJ\"}' WHERE id = ?", [ProfileId]);
+        cut.WaitForAssertion(() => Assert.Contains("Energy (kJ)", cut.Find("#new-food-form").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(typed, Value(cut, "#new-food-energy"));
+
+        off.Answer = BarcodeStepResult.NotFound;
+        await LookUpAsync(cut, "96385074");
+        cut.WaitForAssertion(() => Assert.Contains("It isn't listed online either.", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal((typed, ""), (Value(cut, "#new-food-energy"), Value(cut, "#new-food-name")));
+    }
+
     private static readonly BarcodeMatch Soup = new(
         BarcodeSource.OpenFoodFacts, "36000291452", "00036000291452", "Tomato soup", "Acme", FoodBasis.Volume, 40.123456, 1, 7.25, 0.3333, 250);
 
