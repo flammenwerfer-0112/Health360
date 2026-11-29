@@ -46,7 +46,7 @@
     <Error
       Condition="'@(_Health360RefusedEndpoint)' != ''"
       Code="H360001"
-      Text="%(_Health360RefusedEndpoint.Identity) must be an https:// address, or http:// to localhost or 127.0.0.1 (got '%(_Health360RefusedEndpoint.Value)'). Tokens are sent to it, so plain HTTP to another machine is refused; see docs/phase0b.md, &quot;Running the app&quot;." />
+      Text="%(_Health360RefusedEndpoint.Identity) must be an https:// address, or http:// to localhost or 127.0.0.1, with no user name or password. Tokens are sent to it, so plain HTTP to another machine is refused; see docs/phase0b.md, &quot;Running the app&quot;." />
   </Target>
 
 </Project>
