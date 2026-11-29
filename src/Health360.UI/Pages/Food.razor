@@ -994,14 +994,15 @@
             Next(current.Basis, app.Basis, BlankForm.Basis), Next(current.Portion, app.Portion, BlankForm.Portion),
             Next(current.Energy, app.Energy, BlankForm.Energy), Next(current.Protein, app.Protein, BlankForm.Protein),
             Next(current.Carbohydrate, app.Carbohydrate, BlankForm.Carbohydrate), Next(current.Fat, app.Fat, BlankForm.Fat),
-            Next(current.KeepServing, app.KeepServing, BlankForm.KeepServing));
+            // The match goes, and with it its serving box, so a choice about that serving no longer counts as an edit.
+            BlankForm.KeepServing);
         appForm = new FormFields(
             Owned(current.Name, app.Name, next.Name), Owned(current.Brand, app.Brand, next.Brand),
             Owned(current.Barcode, app.Barcode, next.Barcode), Owned(current.Per, app.Per, next.Per),
             Owned(current.Basis, app.Basis, next.Basis), Owned(current.Portion, app.Portion, next.Portion),
             Owned(current.Energy, app.Energy, next.Energy), Owned(current.Protein, app.Protein, next.Protein),
             Owned(current.Carbohydrate, app.Carbohydrate, next.Carbohydrate), Owned(current.Fat, app.Fat, next.Fat),
-            Owned(current.KeepServing, app.KeepServing, next.KeepServing));
+            BlankForm.KeepServing);
         SetForm(next);
         prefill = null;
         return current.Barcode == app.Barcode;

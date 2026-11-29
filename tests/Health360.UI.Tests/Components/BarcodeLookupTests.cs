@@ -359,6 +359,31 @@ public sealed class BarcodeLookupTests : AppTestContext
     }
 
     [Fact]
+    public async Task An_unticked_serving_stops_counting_once_its_match_is_cleared()
+    {
+        var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
+        App.BarcodeSources.Add(off);
+        var cut = await FoodAsync();
+
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#new-food-serving").HasAttribute("checked")), Wait);
+        await CheckAsync(cut, "#new-food-serving", false);
+
+        // A different code found nowhere clears the match, and its serving box with it.
+        off.Answer = BarcodeStepResult.NotFound;
+        await LookUpAsync(cut, "96385074");
+        cut.WaitForAssertion(() => Assert.Contains("It isn't listed online either.", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Empty(cut.FindAll("#new-food-serving"));
+
+        // So the next match fills the otherwise untouched form, with its serving ticked.
+        off.Answer = BarcodeStepResult.Found(Soup);
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Equal("Tomato soup", Value(cut, "#new-food-name")), Wait);
+        Assert.Empty(cut.FindAll("#fill-from-match"));
+        Assert.True(cut.Find("#new-food-serving").HasAttribute("checked"));
+    }
+
+    [Fact]
     public async Task Retrying_the_same_code_while_the_source_is_unreachable_keeps_its_filled_in_values()
     {
         var off = new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) };
