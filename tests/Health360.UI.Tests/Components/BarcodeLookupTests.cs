@@ -133,6 +133,12 @@ public sealed class BarcodeLookupTests : AppTestContext
         await LookUpAsync(cut, Upc);
         cut.WaitForAssertion(() => Assert.Contains("Open Food Facts lists this as Tomato soup", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
         Assert.Equal(Upc, cut.Find("#new-food-barcode").GetAttribute("value"));
+
+        // A product listed without a name is still reported as listed.
+        off.Answer = BarcodeStepResult.Found(new BarcodeMatch(
+            BarcodeSource.OpenFoodFacts, "36000291452", "00036000291452", "", null, FoodBasis.Mass, 40, 1, 7, 1, null));
+        await LookUpAsync(cut, Upc);
+        cut.WaitForAssertion(() => Assert.Contains("Open Food Facts lists this without a name", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
         Assert.Empty(await FoodLibrary.SearchAsync(App.Database.Db, "", 5));
     }
 

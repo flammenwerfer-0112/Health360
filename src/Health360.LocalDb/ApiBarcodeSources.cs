@@ -61,7 +61,8 @@ public sealed class ApiBarcodeSource : IBarcodeOnlineSource
     /// <summary>
     /// The match in an API answer, or null when it isn't one the app can use: not JSON (a captive portal's page),
     /// missing a field, for another source or code, with an unknown source or basis, or a nutrient value that is
-    /// negative or not a number.
+    /// negative or not a number. A blank name is kept (as "", trimmed): the server sends one for a product listed
+    /// without a name, and the source did answer, so it must not read as unreached.
     /// </summary>
     public static BarcodeMatch? Parse(string? body, BarcodeSource source, string gtin)
     {
@@ -81,13 +82,15 @@ public sealed class ApiBarcodeSource : IBarcodeOnlineSource
         }
 
         if (match is null || match.Source != source || match.Gtin != gtin || !Enum.IsDefined(match.Basis)
-            || string.IsNullOrWhiteSpace(match.Name) || string.IsNullOrWhiteSpace(match.ExternalId))
+            || string.IsNullOrWhiteSpace(match.ExternalId))
         {
             return null;
         }
 
         double?[] values = [match.Energy, match.Protein, match.Carbohydrate, match.Fat, match.ServingSize];
-        return values.All(v => v is null || (double.IsFinite(v.Value) && v.Value >= 0)) ? match : null;
+        return values.All(v => v is null || (double.IsFinite(v.Value) && v.Value >= 0))
+            ? match with { Name = match.Name.Trim() }
+            : null;
     }
 
     /// <summary>A short status for diagnostics; never includes the code looked up.</summary>

@@ -174,7 +174,6 @@ public sealed class ApiBarcodeSourceTests
             "[]",
             ServerJson(Match(BarcodeSource.UsdaBranded)),
             ServerJson(Match(BarcodeSource.OpenFoodFacts, OtherGtin14)),
-            ServerJson(good with { Name = " " }),
             ServerJson(good with { ExternalId = "" }),
             ServerJson(good with { Protein = -1 }),
             ServerJson(good).Replace("\"basis\":1", "\"basis\":7", StringComparison.Ordinal),
@@ -183,6 +182,9 @@ public sealed class ApiBarcodeSourceTests
             ServerJson(good).Replace("\"name\":\"Oat drink\"", "\"name\":null", StringComparison.Ordinal),
         ];
         Assert.All(unusable, body => Assert.Null(ApiBarcodeSource.Parse(body, BarcodeSource.OpenFoodFacts, Gtin14)));
+
+        // A product listed without a name (the server sends "") is still a match, not an outage.
+        Assert.Equal(good with { Name = "" }, ApiBarcodeSource.Parse(ServerJson(good with { Name = "  " }), BarcodeSource.OpenFoodFacts, Gtin14));
 
         // Unknown is null, not 0, and stays null.
         var sparse = good with { Brand = null, Energy = null, Protein = null, Carbohydrate = null, Fat = null, ServingSize = null };
