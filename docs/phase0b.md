@@ -230,6 +230,8 @@ If Visual Studio's Android Device Manager runs the emulator, it uses Visual Stud
 
 The sign-in code arrives in the local mail catcher (Mailpit, http://127.0.0.1:54324). For a cloud project, also set `Health360SupabaseUrl` and `Health360PowerSyncUrl`. Never pass the service-role key.
 
+Online barcode lookup calls the API (`Health360.Server`) at `Health360ApiUrl`, which defaults to `http://127.0.0.1:5080`, where `dotnet run --project src/Health360.Server` listens. Without the API running, lookup still searches the household's foods and reports Open Food Facts and USDA as unreachable. Set `Health360ApiUrl` for a deployed API; outside the local stack it must be HTTPS on Android (`network_security_config.xml`).
+
 ## CI
 
 | Job | Runner | What it runs |
