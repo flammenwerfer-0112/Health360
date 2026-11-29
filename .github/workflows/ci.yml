@@ -23,7 +23,7 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # Health360.Core.slnf is everything except the MAUI app, which the maui-* jobs build.
@@ -44,7 +44,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # Workload set pinned here, not in global.json: a global.json workloadVersion makes every build,
@@ -62,7 +62,7 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # maui-android too: on Windows the project also targets net10.0-android, and restore evaluates
@@ -81,7 +81,7 @@ jobs:
       - run: supabase db start
       - run: supabase test db
       - run: supabase db lint --level warning --fail-on error
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: PowerSync .NET schema (AppSchema) matches Postgres
@@ -134,7 +134,7 @@ jobs:
           done
           docker compose -f powersync/docker-compose.yml logs powersync
           exit 1
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # Leak, offline and photo tests through the MAUI app's sync and photo stack (Health360.LocalDb).
