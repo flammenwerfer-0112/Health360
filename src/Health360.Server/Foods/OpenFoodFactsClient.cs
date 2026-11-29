@@ -16,7 +16,7 @@ public sealed partial class OpenFoodFactsClient(IHttpClientFactory httpClientFac
 
     private const double KilojoulesPerKilocalorie = 4.184;
 
-    private const string Fields = "code,product_name,brands,quantity,product_quantity_unit,serving_quantity,categories_tags,nutriments";
+    private const string Fields = "code,product_name,brands,quantity,product_quantity_unit,serving_quantity,serving_quantity_unit,serving_size,categories_tags,nutriments";
 
     /// <summary>
     /// The product with this GTIN, or null. Open Food Facts stores a UPC-A as 13 digits (with one leading zero) and
@@ -68,7 +68,7 @@ public sealed partial class OpenFoodFactsClient(IHttpClientFactory httpClientFac
                 Amount(nutriments?.Protein),
                 Amount(nutriments?.Carbohydrate),
                 Amount(nutriments?.Fat),
-                Amount(product.ServingQuantity) is { } serving && serving > 0 ? serving : null);
+                ServingOf(product, basis));
         }
 
         return null;
@@ -101,6 +101,48 @@ public sealed partial class OpenFoodFactsClient(IHttpClientFactory httpClientFac
         {
             (FoodBasis.Volume, true) => FoodBasis.Volume,
             (FoodBasis.Mass, false) => FoodBasis.Mass,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// The serving size in g or ml of <paramref name="basis"/>, or null. Open Food Facts gives <c>serving_quantity</c>
+    /// in its own unit, which can differ from the product's basis (a drink with a serving recorded in g), so a serving
+    /// is kept only when its unit is known to agree: <c>serving_quantity_unit</c> when given, else the serving text
+    /// when it names only volume or only mass. Anything else is unknown, never assumed.
+    /// </summary>
+    internal static double? ServingOf(Product product, FoodBasis basis)
+    {
+        if (Amount(product.ServingQuantity) is not { } serving || serving <= 0)
+        {
+            return null;
+        }
+
+        var unit = product.ServingQuantityUnit?.Trim().ToLowerInvariant() switch
+        {
+            "g" => FoodBasis.Mass,
+            "ml" => FoodBasis.Volume,
+            null or "" => TextBasis(product.ServingSize),
+            _ => (FoodBasis?)null,
+        };
+        return unit == basis ? serving : null;
+    }
+
+    /// <summary>Volume or mass when the text names one and not the other; null otherwise.</summary>
+    private static FoodBasis? TextBasis(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        // A fluid ounce names "oz" too, so it is taken out before looking for mass.
+        var volume = VolumeText().IsMatch(text);
+        var mass = MassText().IsMatch(VolumeText().Replace(text, " "));
+        return (volume, mass) switch
+        {
+            (true, false) => FoodBasis.Volume,
+            (false, true) => FoodBasis.Mass,
             _ => null,
         };
     }
@@ -156,6 +198,8 @@ public sealed partial class OpenFoodFactsClient(IHttpClientFactory httpClientFac
         [property: JsonPropertyName("quantity")] string? Quantity,
         [property: JsonPropertyName("product_quantity_unit")] string? QuantityUnit,
         [property: JsonPropertyName("serving_quantity"), JsonConverter(typeof(LenientNumber))] double? ServingQuantity,
+        [property: JsonPropertyName("serving_quantity_unit")] string? ServingQuantityUnit,
+        [property: JsonPropertyName("serving_size")] string? ServingSize,
         [property: JsonPropertyName("categories_tags")] List<string>? Categories,
         [property: JsonPropertyName("nutriments")] Nutriments? Nutriments);
 

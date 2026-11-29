@@ -16,7 +16,7 @@ public sealed class BarcodeOpenFoodFactsTests
 
     private const string Found = """
         {"code":"3017620422003","status":1,"product":{
-          "product_name":"Nutella","brands":"Ferrero, Nutella","quantity":"400 g","serving_quantity":"15",
+          "product_name":"Nutella","brands":"Ferrero, Nutella","quantity":"400 g","serving_quantity":"15","serving_quantity_unit":"g",
           "nutriments":{"energy-kcal_100g":539,"energy_100g":2252,"proteins_100g":6.3,"carbohydrates_100g":"57.5","fat_100g":30.9}}}
         """;
 
@@ -197,6 +197,26 @@ public sealed class BarcodeOpenFoodFactsTests
         using var response = await client.GetAsync("/foods/barcode/3017620422003/off", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("""{"product_name":"Cola","categories_tags":["en:beverages"],"quantity":"1.5 L","serving_quantity":250,"serving_quantity_unit":"ml","nutriments":{}}""", 250.0)]
+    [InlineData("""{"product_name":"Biscuits","quantity":"300 g","serving_quantity":"30","serving_size":"2 biscuits (30 g)","nutriments":{}}""", 30.0)]
+    [InlineData("""{"product_name":"Juice","categories_tags":["en:beverages"],"quantity":"1 L","serving_quantity":240,"serving_size":"8 fl oz (240 ml)","nutriments":{}}""", 240.0)]
+    // A drink whose serving is recorded in g: per 100 ml values with a serving in g would log the wrong amount.
+    [InlineData("""{"product_name":"Syrup","categories_tags":["en:beverages"],"quantity":"750 ml","serving_quantity":30,"serving_quantity_unit":"g","nutriments":{}}""", null)]
+    [InlineData("""{"product_name":"Soup","categories_tags":["en:beverages"],"quantity":"500 ml","serving_quantity":250,"serving_size":"1 bowl (250 g)","nutriments":{}}""", null)]
+    // No unit, or a text naming both: unknown, not assumed.
+    [InlineData("""{"product_name":"Bar","quantity":"6 x 40g","serving_quantity":40,"nutriments":{}}""", null)]
+    [InlineData("""{"product_name":"Yoghurt","quantity":"500 g","serving_quantity":125,"serving_size":"125 g (120 ml)","nutriments":{}}""", null)]
+    public async Task A_serving_is_kept_only_when_its_unit_agrees_with_the_basis(string product, double? serving)
+    {
+        await using var factory = new ServerFactory();
+        using var client = Authorized(Create(factory, ProductJson(product)));
+
+        var match = await client.GetFromJsonAsync<BarcodeMatch>("/foods/barcode/3017620422003/off", TestContext.Current.CancellationToken);
+
+        Assert.Equal(serving, match!.ServingSize);
     }
 
     [Fact]
