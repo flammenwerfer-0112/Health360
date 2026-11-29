@@ -4,6 +4,8 @@ The Dev Container uses Ubuntu 26.04, .NET SDK 10.0.403, and Docker-in-Docker.
 `postCreateCommand` installs Supabase CLI **2.122.0** (matching GitHub Actions CI) and restores the core solution.
 It does **not** start Supabase, PowerSync, or any other Docker services.
 
+**After an SDK update, rebuild the container.** `global.json` pins the SDK exactly (`rollForward: disable`), and an SDK update (from Dependabot or `tools/ci/sync-sdk-pin.sh`) changes `devcontainer.json` to match. A container built before the update still has the old SDK, so every `dotnet` command fails with "A compatible .NET SDK was not found". Run **Codespaces: Rebuild Container** (or **Dev Containers: Rebuild Container** locally) from the command palette after pulling such a change. New Codespaces get the right SDK automatically.
+
 From the repository root, start services only when backend or sync work needs them:
 
 ```bash
