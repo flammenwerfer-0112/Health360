@@ -3,6 +3,7 @@ using Health360.Contracts.Nutrition;
 using Health360.Domain.Nutrition;
 using Health360.Domain.Units;
 using Health360.LocalDb;
+using Health360.UI.Data;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -422,6 +423,88 @@ public sealed class BarcodeLookupTests : AppTestContext
         cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
         var typed = Conversion.Convert(167.9, Unit.Kilojoule, Unit.Kilocalorie);
         Assert.Equal(Per100(typed), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
+    }
+
+    [Fact]
+    public async Task Without_a_camera_scanner_only_typing_the_code_is_offered()
+    {
+        var cut = await FoodAsync();
+
+        Assert.Empty(cut.FindAll("#scan-barcode"));
+        Assert.Equal(0, App.Scanner.Scans);
+    }
+
+    [Fact]
+    public async Task A_scanned_code_is_looked_up_like_a_typed_one_and_its_household_food_logged_as_a_barcode_entry()
+    {
+        App.Scanner.IsAvailable = true;
+        App.Scanner.Next = BarcodeScan.Scanned(Ean13);
+        var cut = await FoodAsync();
+        await FoodLibrary.AddAsync(App.Database.Db, Household, new FoodInput("Cereal", null, FoodBasis.Mass, 100, 380, 10, 80, 2, []) { Barcode = Upc }, App.Clock);
+
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Contains("Cereal", cut.Find("#log-food-form").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(Ean13, Value(cut, "#food-barcode"));
+        await TypeAsync(cut, "#food-amount", "40");
+        await ChangeAsync(cut, "#food-unit", "g");
+        await SubmitAsync(cut, "#log-food");
+
+        cut.WaitForAssertion(() => Assert.Contains("Cereal", cut.Find(".food-entry").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal("barcode", Assert.Single(await FoodLog.DayAsync(App.Database.Db, ProfileId, Today)).EntryMethod);
+        Assert.Equal(1, App.Scanner.Scans);
+    }
+
+    [Fact]
+    public async Task A_scanned_code_found_online_fills_the_new_food_form()
+    {
+        App.Scanner.IsAvailable = true;
+        App.Scanner.Next = BarcodeScan.Scanned(Upc);
+        App.BarcodeSources.Add(new FakeSource(BarcodeSource.OpenFoodFacts) { Answer = BarcodeStepResult.Found(Soup) });
+        var cut = await FoodAsync();
+
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Equal("Tomato soup", Value(cut, "#new-food-name")), Wait);
+        Assert.Equal(Upc, Value(cut, "#new-food-barcode"));
+    }
+
+    [Fact]
+    public async Task A_scan_that_cannot_run_says_why_and_a_cancelled_one_changes_nothing()
+    {
+        App.Scanner.IsAvailable = true;
+        var cut = await FoodAsync();
+
+        App.Scanner.Next = BarcodeScan.NoPermission;
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Contains("isn't allowed to use the camera", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+
+        App.Scanner.Next = BarcodeScan.NoCamera;
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Contains("No camera was found", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+
+        App.Scanner.Next = BarcodeScan.Cancelled;
+        await ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.Equal(3, App.Scanner.Scans), Wait);
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("#barcode-note")), Wait);
+        Assert.Equal(("", ""), (Value(cut, "#food-barcode"), Value(cut, "#new-food-barcode")));
+        Assert.Empty(cut.FindAll("[role=alert]"));
+    }
+
+    [Fact]
+    public async Task While_the_camera_is_open_the_scan_and_look_up_buttons_wait()
+    {
+        App.Scanner.IsAvailable = true;
+        App.Scanner.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        App.Scanner.Next = BarcodeScan.Scanned(Upc);
+        var cut = await FoodAsync();
+
+        var scan = ClickAsync(cut, "#scan-barcode");
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#scan-barcode").HasAttribute("disabled")), Wait);
+        Assert.True(cut.Find("#look-up-barcode").HasAttribute("disabled"));
+
+        App.Scanner.Gate.SetResult();
+        await scan;
+        cut.WaitForAssertion(() => Assert.Contains("None of your household's foods has this barcode.", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.False(cut.Find("#scan-barcode").HasAttribute("disabled"));
     }
 
     private static readonly BarcodeMatch Soup = new(

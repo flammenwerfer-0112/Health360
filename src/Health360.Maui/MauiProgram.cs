@@ -1,6 +1,7 @@
 #if DEBUG
 using Microsoft.Extensions.Logging;
 #endif
+using BarcodeScanning;
 using Health360.LocalDb;
 using Health360.Maui.Data;
 using Health360.UI;
@@ -15,12 +16,14 @@ public static class MauiProgram
     {
         var builder = MauiApp.CreateBuilder();
         builder.UseMauiApp<App>();
+        builder.UseBarcodeScanning();
 
         builder.Services.AddMauiBlazorWebView();
         builder.Services.AddSingleton(AppEndpoints.FromBuild());
         builder.Services.AddSingleton(AppEndpoints.ApiFromBuild());
         builder.Services.AddSingleton<ISessionStore, SecureSessionStore>();
         builder.Services.AddSingleton<IPhotoCapture, MauiPhotoCapture>();
+        builder.Services.AddSingleton<IBarcodeScanner, MauiBarcodeScanner>();
         builder.Services.AddSingleton<IRestNotifications, MauiRestNotifications>();
         builder.Services.AddMauiLocalDatabase();
         builder.Services.AddApiClient();

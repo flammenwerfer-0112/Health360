@@ -29,6 +29,13 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
     <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+
+    <!--
+      XA4301 ("APK already contains the item ...; ignoring"): the CameraX and ML Kit packages under the barcode scanner
+      import the same .aar twice (from lib/ and from buildTransitive/), so each native library is found twice and the
+      identical second copy is skipped. Android only; nothing else is suppressed.
+    -->
+    <NoWarn Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">$(NoWarn);XA4301</NoWarn>
   </PropertyGroup>
 
   <!--
@@ -61,6 +68,7 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" />
     <PackageReference Include="PowerSync.Common" />
     <PackageReference Include="PowerSync.Maui" />
+    <PackageReference Include="BarcodeScanning.Native.Maui" />
   </ItemGroup>
 
   <ItemGroup>

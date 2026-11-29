@@ -9,6 +9,7 @@
 @inject FoodService Foods
 @inject ProfileService Profiles
 @inject ILogger<Food> Logger
+@inject IBarcodeScanner Scanner
 
 <div class="page">
     <div class="page-head">
@@ -123,6 +124,10 @@
                     <div class="inline">
                         <input id="food-barcode" inputmode="numeric" autocomplete="off" @bind="barcode" @bind:event="oninput" />
                         <button type="submit" class="secondary" id="look-up-barcode" disabled="@busy">Look up</button>
+                        @if (Scanner.IsAvailable)
+                        {
+                            <button type="button" class="secondary" id="scan-barcode" disabled="@busy" @onclick="ScanBarcodeAsync">Scan</button>
+                        }
                     </div>
                 </div>
             </form>
@@ -1069,6 +1074,52 @@
     }
 
     private static string FieldText(double value, string format) => value.ToString(format, CultureInfo.CurrentCulture);
+
+    /// <summary>
+    /// The camera scanner (<see cref="IBarcodeScanner"/>): a scanned code goes in the barcode field and is looked up
+    /// as if typed, so a misread is caught by its check digit and the chain runs the same way.
+    /// </summary>
+    private async Task ScanBarcodeAsync()
+    {
+        if (busy || watchedProfile is null || watchedProfile != Foods.ProfileId) return;
+        error = status = barcodeNote = null;
+        var started = generation;
+        BarcodeScan scan;
+        busy = true;
+        try
+        {
+            scan = await Scanner.ScanAsync();
+        }
+        catch (Exception x) when (x is not OperationCanceledException)
+        {
+            if (started != generation) return;
+            LogReadFailed(Logger, "camera scan", x.GetType().Name);
+            error = "The camera couldn't scan. Try again, or type the code.";
+            return;
+        }
+        finally
+        {
+            busy = false;
+        }
+
+        // Scanned for an earlier profile: nothing of it goes to the next one.
+        if (started != generation) return;
+        switch (scan.Status)
+        {
+            case BarcodeScanStatus.Scanned when scan.Code is { } code:
+                barcode = code;
+                await LookUpBarcodeAsync();
+                break;
+            case BarcodeScanStatus.NoPermission:
+                barcodeNote = "Health360 isn't allowed to use the camera. Allow it in the system settings to scan, or type the code.";
+                break;
+            case BarcodeScanStatus.NoCamera:
+                barcodeNote = "No camera was found to scan with. Type the code instead.";
+                break;
+            default:
+                break;
+        }
+    }
 
     private static string NotFoundOnline(BarcodeLookupResult found) =>
         found.OnlineSources == 0 ? " Looking barcodes up online isn't available yet."

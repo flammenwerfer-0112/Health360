@@ -33,6 +33,8 @@ public sealed class App : IAsyncDisposable
 
     public FakePhotoCapture Camera { get; } = new();
 
+    public FakeBarcodeScanner Scanner { get; } = new();
+
     public MemoryPhotoFiles PhotoFiles { get; } = new();
 
     public TestPhotoStorage PhotoStorage { get; } = new();
@@ -73,6 +75,7 @@ public sealed class App : IAsyncDisposable
         context.Services.AddSingleton(Photos);
         context.Services.AddSingleton(new PhotoLibrary(PhotoFiles, PhotoStorage, Photos));
         context.Services.AddSingleton<IPhotoCapture>(Camera);
+        context.Services.AddSingleton<IBarcodeScanner>(Scanner);
     }
 
     public AuthService NewAuthService(out SessionManager sessions)

@@ -21,6 +21,8 @@
     <!-- Pinned above the workload set's $(MauiVersion) (10.0.110 in 10.0.403); keep both packages on the same version. -->
     <PackageVersion Include="Microsoft.Maui.Controls" Version="10.0.130" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="10.0.130" />
+    <!-- Camera barcode scanning in the MAUI app: ML Kit on Android, zxing-cpp on Windows (ADR 0004). -->
+    <PackageVersion Include="BarcodeScanning.Native.Maui" Version="3.1.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Debug" Version="10.0.15" />
   </ItemGroup>
   <ItemGroup Label="Server">
