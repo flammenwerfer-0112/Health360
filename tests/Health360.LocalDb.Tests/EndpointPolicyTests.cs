@@ -24,6 +24,9 @@ public sealed class EndpointPolicyTests
     // The emulator's address for the host computer is an ordinary private address on a real device.
     [InlineData("http://10.0.2.2:5080")]
     [InlineData("http://127.0.0.1.example.test")]
+    // Malformed: the build's check refuses these too (EndpointCheck.targets uses the same System.Uri rule).
+    [InlineData("https://api.example.test:bad")]
+    [InlineData("http://127.999.0.1")]
     [InlineData("https://user:password@api.example.test")]
     [InlineData("ftp://api.example.test")]
     [InlineData("api.example.test")]

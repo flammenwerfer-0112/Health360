@@ -3,8 +3,8 @@ namespace Health360.LocalDb;
 /// <summary>
 /// Which server addresses the app may send a user's tokens to: HTTPS anywhere, plain HTTP only to this machine (the
 /// local development stack). Android also refuses remote cleartext (<c>network_security_config.xml</c>), but Windows
-/// has no such rule, so the app checks for itself. The MAUI build checks the same rule (<c>EndpointCheck.targets</c>),
-/// so a build with an insecure address fails before it is ever run.
+/// has no such rule, so the app checks for itself. The MAUI build runs <see cref="IsAllowed"/>'s rule line for line
+/// (<c>EndpointCheck.targets</c>), so a build with a refused address fails before it is ever run. Keep the two in step.
 /// </summary>
 public static class EndpointPolicy
 {
