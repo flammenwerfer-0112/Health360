@@ -1,0 +1,245 @@
+using Bunit;
+using Health360.Contracts.Ai;
+using Health360.Domain.Nutrition;
+using Health360.Domain.Photos;
+using Health360.LocalDb;
+using Health360.UI.Data;
+using Health360.UI.Tests.Support;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Health360.UI.Tests.Components;
+
+/// <summary>
+/// Reading a nutrition label on the Food tab, through the UI and a real local database: the <c>photo_ai</c> consent
+/// first, then a framing guide, the stripped photo to check, the values to confirm with the suspect ones marked, and
+/// the New food form filled in, with nothing saved until the member saves it.
+/// </summary>
+public sealed class LabelScanTests : AppTestContext
+{
+    private const string Household = "0192f0c0-0000-7000-8000-0000000000a1";
+
+    private static readonly LabelOcrOutput Cereal = new(
+        true, "Oat Crunch", "3/4 cup (30g)", 30, "g",
+        new LabelOcrValues(120, 502, 3, 24, 1.5, 3, null, null, null),
+        new LabelOcrValues(400, 1674, 10, 80, 5, 10, null, null, null), "g", ["Wheat"]);
+
+    // The per-serving energy doesn't fit its macros.
+    private static readonly LabelIssue EnergyMisread = new(LabelIssueKind.EnergyDoesNotMatchMacros, LabelColumn.PerServing,
+        [LabelField.EnergyKcal, LabelField.Protein, LabelField.Carbohydrate, LabelField.Fat]);
+
+    private static readonly LabelIssue ColumnsDisagree = new(LabelIssueKind.ColumnsDisagree, null, [LabelField.Fat, LabelField.ServingSize]);
+
+    private async Task<IRenderedComponent<Routes>> FoodAsync(string unitPrefs = "{\"energy\":\"kcal\"}")
+    {
+        await SignedInAndOnboardedAsync(unitPrefs);
+        await App.Database.Db.WriteTransaction(async tx =>
+        {
+            await tx.Execute("INSERT INTO households (id, name) VALUES (?, 'Home')", [Household]);
+            await tx.Execute("INSERT INTO household_members (id, household_id, profile_id) VALUES ('hm', ?, ?)", [Household, ProfileId]);
+            await tx.Execute("DELETE FROM ps_crud");
+        });
+        var cut = Render<Routes>();
+        cut.WaitForAssertion(() => cut.Find("nav.tabs"), Wait);
+        Services.GetRequiredService<NavigationManager>().NavigateTo("food");
+        cut.WaitForAssertion(() => cut.Find("#scan-label"), Wait);
+        return cut;
+    }
+
+    private Task<string> AllowAsync() =>
+        Consents.RecordAsync(App.Database.Db, ProfileId, Consents.PhotoAi, LabelScanService.PhotoAiVersion, true, App.Clock);
+
+    private async Task<IRenderedComponent<Routes>> ReadAsync(LabelReadResult answer, string unitPrefs = "{\"energy\":\"kcal\"}")
+    {
+        await AllowAsync();
+        var cut = await FoodAsync(unitPrefs);
+        App.Labels.Next = answer;
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#label-take"), Wait);
+        await ClickAsync(cut, "#label-take");
+        cut.WaitForAssertion(() => cut.Find("#label-read"), Wait);
+        await ClickAsync(cut, "#label-read");
+        return cut;
+    }
+
+    [Fact]
+    public async Task Without_consent_the_member_is_asked_first_and_not_now_sends_nothing()
+    {
+        var cut = await FoodAsync();
+
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#photo-ai-allow"), Wait);
+        Assert.Contains("Anthropic", cut.Find("#photo-ai-body").TextContent, StringComparison.Ordinal);
+        await ClickAsync(cut, "#photo-ai-decline");
+
+        cut.WaitForAssertion(() => cut.Find("#scan-label"), Wait);
+        Assert.Empty(App.Camera.Calls);
+        Assert.Empty(App.Labels.Photos);
+        Assert.Null(await Consents.LatestAsync(App.Database.Db, ProfileId, Consents.PhotoAi));
+    }
+
+    [Fact]
+    public async Task Allowing_records_the_consent_then_the_guide_photo_and_confirm_screen_fill_new_food_without_saving_it()
+    {
+        var cut = await FoodAsync();
+        App.Labels.Next = new LabelReadResult(LabelReadStatus.Read, Cereal, [EnergyMisread]);
+
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#photo-ai-allow"), Wait);
+        await ClickAsync(cut, "#photo-ai-allow");
+
+        // The decision is a new consents row, queued to upload like any change.
+        cut.WaitForAssertion(() => cut.Find("#label-guide"), Wait);
+        var consent = await Consents.LatestAsync(App.Database.Db, ProfileId, Consents.PhotoAi);
+        Assert.Equal((1L, LabelScanService.PhotoAiVersion), (consent!.Granted, consent.Version));
+        Assert.Contains("Fill the frame", cut.Find("#label-guide").TextContent, StringComparison.Ordinal);
+        Assert.NotNull(cut.Find("#label-guide svg[role=img] title"));
+
+        await ClickAsync(cut, "#label-take");
+        cut.WaitForAssertion(() => cut.Find("#label-preview img"), Wait);
+        Assert.Equal(["take"], App.Camera.Calls);
+        // Shown already stripped: nothing the camera wrote (here, GPS text) is on screen or sent.
+        var shown = Convert.FromBase64String(cut.Find("#label-preview img").GetAttribute("src")!["data:image/jpeg;base64,".Length..]);
+        Assert.True(JpegMetadata.IsStripped(shown));
+        Assert.Empty(App.Labels.Photos);
+
+        await ClickAsync(cut, "#label-read");
+        cut.WaitForAssertion(() => cut.Find("#label-confirm"), Wait);
+        var sent = Assert.Single(App.Labels.Photos);
+        Assert.Equal(shown, sent);
+        Assert.DoesNotContain("GPS", System.Text.Encoding.Latin1.GetString(sent), StringComparison.Ordinal);
+
+        // The values as read, with the per-serving ones the checks doubt marked in text as well as style.
+        Assert.Contains("Oat Crunch", cut.Find("#label-confirm-title").TextContent, StringComparison.Ordinal);
+        Assert.Contains("energy doesn't match", cut.Find("#label-issues").TextContent, StringComparison.Ordinal);
+        var suspect = cut.FindAll("#label-values td.suspect");
+        Assert.Equal(4, suspect.Count);
+        Assert.All(suspect, cell => Assert.Contains("(check)", cell.TextContent, StringComparison.Ordinal));
+        Assert.Contains("Wheat", cut.Find("#label-allergens").TextContent, StringComparison.Ordinal);
+        Assert.Contains("3/4 cup (30g)", cut.Find("#label-serving").TextContent, StringComparison.Ordinal);
+        Assert.Empty(await FoodLibrary.SearchAsync(App.Database.Db, "", 5));
+
+        // Per 100 g is offered first; its values have no issue, so nothing in the form is marked.
+        await ClickAsync(cut, "#label-fill");
+        cut.WaitForAssertion(() => Assert.Equal("Oat Crunch", Value(cut, "#new-food-name")), Wait);
+        Assert.Equal(("100", "g", "400", "10", "80", "5"), (Value(cut, "#new-food-per"), Value(cut, "#new-food-basis"),
+            Value(cut, "#new-food-energy"), Value(cut, "#new-food-protein"), Value(cut, "#new-food-carbohydrate"), Value(cut, "#new-food-fat")));
+        Assert.Empty(cut.FindAll("#new-food-check"));
+        Assert.Empty(cut.FindAll("#label-confirm"));
+        Assert.Empty(await FoodLibrary.SearchAsync(App.Database.Db, "", 5));
+
+        // Saved only now, as entered, with the label's serving as a portion.
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        var food = Assert.Single(await FoodLibrary.SearchAsync(App.Database.Db, "Oat", 5));
+        Assert.Equal(("custom", "g", 400.0, 10.0, 80.0, 5.0), (food.Source, food.Basis, food.Energy100, food.Protein100, food.Carbohydrate100, food.Fat100));
+        Assert.Equal("[{\"name\":\"1 serving\",\"amount\":30}]", food.Portions);
+    }
+
+    [Fact]
+    public async Task The_per_serving_column_fills_its_serving_amount_and_marks_the_suspect_fields_until_edited()
+    {
+        var cut = await ReadAsync(new LabelReadResult(LabelReadStatus.Read, Cereal, [EnergyMisread, ColumnsDisagree]));
+        cut.WaitForAssertion(() => cut.Find("#label-column-per-serving"), Wait);
+        Assert.Contains("per-serving and per-100", cut.Find("#label-issues").TextContent, StringComparison.Ordinal);
+
+        await ChangeAsync(cut, "#label-column-per-serving", "on");
+        await ClickAsync(cut, "#label-fill");
+
+        cut.WaitForAssertion(() => Assert.Equal("30", Value(cut, "#new-food-per")), Wait);
+        Assert.Equal(("120", "3", "24", 1.5.ToString(System.Globalization.CultureInfo.CurrentCulture)), (Value(cut, "#new-food-energy"), Value(cut, "#new-food-protein"),
+            Value(cut, "#new-food-carbohydrate"), Value(cut, "#new-food-fat")));
+        Assert.Contains("flagged", cut.Find("#new-food-check").TextContent, StringComparison.Ordinal);
+        foreach (var id in new[] { "#new-food-per", "#new-food-energy", "#new-food-protein", "#new-food-carbohydrate", "#new-food-fat" })
+        {
+            Assert.Contains("suspect", cut.Find(id).GetAttribute("class") ?? "", StringComparison.Ordinal);
+            Assert.Equal("new-food-check", cut.Find(id).GetAttribute("aria-describedby"));
+        }
+
+        Assert.Contains("Check the highlighted values", cut.Find("#label-note").TextContent, StringComparison.Ordinal);
+
+        // A corrected field is the member's: no longer marked.
+        await TypeAsync(cut, "#new-food-energy", "130");
+        cut.WaitForAssertion(() => Assert.DoesNotContain("suspect", cut.Find("#new-food-energy").GetAttribute("class") ?? "", StringComparison.Ordinal), Wait);
+        Assert.Contains("suspect", cut.Find("#new-food-fat").GetAttribute("class") ?? "", StringComparison.Ordinal);
+
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        var food = Assert.Single(await FoodLibrary.SearchAsync(App.Database.Db, "Oat", 5));
+        Assert.Equal(130 * 100 / 30.0, food.Energy100!.Value, 9);
+        Assert.Empty(cut.FindAll("#new-food-check"));
+    }
+
+    [Fact]
+    public async Task In_kilojoules_the_printed_kj_is_shown_and_the_printed_kcal_saved()
+    {
+        var cut = await ReadAsync(new LabelReadResult(LabelReadStatus.Read, Cereal, []), "{\"energy\":\"kJ\"}");
+        cut.WaitForAssertion(() => cut.Find("#label-fill"), Wait);
+        await ClickAsync(cut, "#label-fill");
+
+        cut.WaitForAssertion(() => Assert.Equal("1674", Value(cut, "#new-food-energy")), Wait);
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        Assert.Equal(400.0, Assert.Single(await FoodLibrary.SearchAsync(App.Database.Db, "Oat", 5)).Energy100);
+    }
+
+    [Fact]
+    public async Task A_consent_given_here_but_not_yet_on_the_server_says_so_and_keeps_the_photo()
+    {
+        var cut = await ReadAsync(LabelReadResult.Of(LabelReadStatus.ConsentRequired));
+
+        cut.WaitForAssertion(() => Assert.Contains("hasn't reached the server yet", cut.Find("#label-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.NotNull(cut.Find("#label-read"));
+    }
+
+    [Theory]
+    [InlineData(LabelReadStatus.NoLabel, "No nutrition label could be read")]
+    [InlineData(LabelReadStatus.Refused, "couldn't be read")]
+    [InlineData(LabelReadStatus.Unavailable, "isn't available right now")]
+    [InlineData(LabelReadStatus.SignedOut, "needs you to be signed in")]
+    [InlineData(LabelReadStatus.UnusablePhoto, "can't be read here")]
+    public async Task A_read_that_fails_says_why_and_saves_nothing(LabelReadStatus status, string expected)
+    {
+        var cut = await ReadAsync(LabelReadResult.Of(status));
+
+        cut.WaitForAssertion(() => Assert.Contains(expected, cut.Find("#label-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Empty(cut.FindAll("#label-confirm"));
+        Assert.Equal("", Value(cut, "#new-food-name"));
+        Assert.Empty(await FoodLibrary.SearchAsync(App.Database.Db, "", 5));
+    }
+
+    [Fact]
+    public async Task A_sideways_or_non_jpeg_photo_is_refused_on_the_device_and_never_sent()
+    {
+        await AllowAsync();
+        var cut = await FoodAsync();
+        App.Camera.Next = new CapturedPhoto("GIF89a"u8.ToArray(), []);
+
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#label-pick"), Wait);
+        await ClickAsync(cut, "#label-pick");
+
+        cut.WaitForAssertion(() => Assert.Contains("can't be read here", cut.Find("#label-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Empty(cut.FindAll("#label-preview"));
+        Assert.Empty(App.Labels.Photos);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_consent_asks_again_and_sends_nothing()
+    {
+        await AllowAsync();
+        App.Clock.Now = App.Clock.Now.AddMinutes(1);
+        await Consents.RecordAsync(App.Database.Db, ProfileId, Consents.PhotoAi, LabelScanService.PhotoAiVersion, false, App.Clock);
+        var cut = await FoodAsync();
+
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#photo-ai-allow"), Wait);
+
+        // And the service itself won't send a photo without a grant, whatever the screen does.
+        var result = await Services.GetRequiredService<LabelScanService>().ReadAsync(LabelPhoto.Prepare(Jpegs.WithGps())!, Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal(LabelReadStatus.ConsentRequired, result.Status);
+        Assert.Empty(App.Labels.Photos);
+    }
+
+    private static string Value(IRenderedComponent<Routes> cut, string selector) => cut.Find(selector).GetAttribute("value") ?? "";
+}

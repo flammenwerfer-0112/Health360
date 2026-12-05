@@ -3,6 +3,7 @@
 @inject ProfileService Profiles
 @inject SyncState Sync
 @inject AuthService Auth
+@inject LabelScanService Labels
 
 <div class="page narrow">
     <h1>Settings</h1>
@@ -24,6 +25,26 @@
     else
     {
         <ProfileDetailsEditor IdPrefix="details" />
+    }
+
+    <h2 id="photo-ai-heading">AI reading of photos</h2>
+    <p class="muted">@PhotoAiText.What</p>
+    @if (photoAi is not { } allowed)
+    {
+        <p class="muted" role="status">@(photoAiError ?? "Loading your choice")</p>
+    }
+    else
+    {
+        <p id="photo-ai-state">@(allowed ? "Allowed: label photos you choose to read are sent to AI." : "Not allowed: no photo is sent to AI.")</p>
+        <button type="button" class="secondary" id="photo-ai-toggle" disabled="@busy" @onclick="() => SetPhotoAiAsync(!allowed)">@(allowed ? "Withdraw permission" : "Allow")</button>
+        @if (photoAiError is not null)
+        {
+            <p class="error" role="alert">@photoAiError</p>
+        }
+        @if (photoAiSaved)
+        {
+            <p class="muted small" aria-live="polite">Saved on this device. It takes effect on the server once it has synced.</p>
+        }
     }
 
     @if (Sync.Failed.Count > 0)
@@ -90,10 +111,68 @@
     private string? signOutError;
     private bool busy;
 
-    protected override void OnInitialized()
+    // The signed-in profile's photo_ai decision, as this device has it; null until read.
+    private bool? photoAi;
+    private bool photoAiSaved;
+    private string? photoAiError, photoAiProfile;
+
+    protected override async Task OnInitializedAsync()
     {
-        Profiles.Changed += Refresh;
+        Profiles.Changed += ProfileChanged;
         Sync.Changed += Refresh;
+        await LoadPhotoAiAsync();
+    }
+
+    private void ProfileChanged() => _ = InvokeAsync(async () =>
+    {
+        if (Profiles.Profile?.Id != photoAiProfile)
+        {
+            photoAi = null;
+            photoAiSaved = false;
+            photoAiError = null;
+            await LoadPhotoAiAsync();
+        }
+
+        StateHasChanged();
+    });
+
+    private async Task LoadPhotoAiAsync()
+    {
+        var profileId = Profiles.Profile?.Id;
+        photoAiProfile = profileId;
+        if (profileId is null) return;
+        try
+        {
+            var allowed = await Labels.HasPhotoAiAsync();
+            if (Profiles.Profile?.Id == profileId) photoAi = allowed;
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            photoAiError = "Couldn't read this choice on this device. Leave Settings and come back to try again.";
+        }
+    }
+
+    private async Task SetPhotoAiAsync(bool allowed)
+    {
+        busy = true;
+        photoAiError = null;
+        photoAiSaved = false;
+        var profileId = Profiles.Profile?.Id;
+        try
+        {
+            await Labels.SetPhotoAiAsync(allowed);
+            if (Profiles.Profile?.Id != profileId) return;
+            photoAi = allowed;
+            photoAiSaved = true;
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            photoAiError = "Couldn't save your choice on this device. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
     }
 
     private async Task SaveUnitsAsync(UnitPrefs prefs)
@@ -186,7 +265,7 @@
 
     public void Dispose()
     {
-        Profiles.Changed -= Refresh;
+        Profiles.Changed -= ProfileChanged;
         Sync.Changed -= Refresh;
     }
 }

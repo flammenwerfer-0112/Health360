@@ -251,4 +251,21 @@ public sealed class SettingsTests : AppTestContext
     {
         public string? UnitPrefs { get; set; }
     }
+
+    [Fact]
+    public async Task Photo_reading_can_be_allowed_and_withdrawn_and_each_choice_is_kept_as_its_own_row()
+    {
+        var cut = await SettingsAsync();
+        cut.WaitForAssertion(() => Assert.Contains("Not allowed", cut.Find("#photo-ai-state").TextContent, StringComparison.Ordinal), Wait);
+
+        await ClickAsync(cut, "#photo-ai-toggle");
+        cut.WaitForAssertion(() => Assert.Contains("Allowed", cut.Find("#photo-ai-state").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(1, (await Health360.LocalDb.Consents.LatestAsync(App.Database.Db, ProfileId, Health360.LocalDb.Consents.PhotoAi))!.Granted);
+
+        // Withdrawn straight away, on the same clock tick: the withdrawal is still the latest decision.
+        await ClickAsync(cut, "#photo-ai-toggle");
+        cut.WaitForAssertion(() => Assert.Contains("Not allowed", cut.Find("#photo-ai-state").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(0, (await Health360.LocalDb.Consents.LatestAsync(App.Database.Db, ProfileId, Health360.LocalDb.Consents.PhotoAi))!.Granted);
+        Assert.Equal(2, (await App.Database.Db.GetAll<Health360.LocalDb.ConsentRow>("SELECT id AS Id FROM consents WHERE kind = 'photo_ai'")).Length);
+    }
 }

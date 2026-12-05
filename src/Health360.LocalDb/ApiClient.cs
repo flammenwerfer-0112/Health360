@@ -23,6 +23,12 @@ public enum ApiStatus
     SignedOut,
 
     /// <summary>
+    /// 403: the API knows who is asking and won't do this for them, such as reading a photo without their
+    /// <c>photo_ai</c> consent. Not worth retrying until something changes.
+    /// </summary>
+    Forbidden,
+
+    /// <summary>
     /// 401: the API refused the token. Reported, not acted on: the session decides when the user is signed out, and
     /// a refusal here (a clock skew, say, or an API configured for another project) must not sign them out.
     /// </summary>
@@ -60,7 +66,20 @@ public sealed class ApiClient(HttpClient http, ISupabaseSession session, IDataba
     /// GETs <paramref name="path"/>, relative to the API's base address (no leading slash, so an API served under a
     /// path prefix works). Each segment the caller puts in must already be escaped.
     /// </summary>
-    public async Task<ApiResponse> GetAsync(string path, CancellationToken cancellationToken)
+    public Task<ApiResponse> GetAsync(string path, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Get, path, null, cancellationToken);
+
+    /// <summary>
+    /// POSTs <paramref name="json"/> to <paramref name="path"/>, as <see cref="GetAsync"/> GETs. The body is sent as
+    /// given; the caller serializes it.
+    /// </summary>
+    public Task<ApiResponse> PostJsonAsync(string path, string json, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        return SendAsync(HttpMethod.Post, path, json, cancellationToken);
+    }
+
+    private async Task<ApiResponse> SendAsync(HttpMethod method, string path, string? json, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var token = await OwnerSession.TokenAsync(session, owner, cancellationToken).ConfigureAwait(false);
@@ -71,9 +90,14 @@ public sealed class ApiClient(HttpClient http, ISupabaseSession session, IDataba
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(path.TrimStart('/'), UriKind.Relative));
+            using var request = new HttpRequestMessage(method, new Uri(path.TrimStart('/'), UriKind.Relative));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            if (json is not null)
+            {
+                request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            }
+
             using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             var code = response.StatusCode;
             if (response.IsSuccessStatusCode)
@@ -86,6 +110,7 @@ public sealed class ApiClient(HttpClient http, ISupabaseSession session, IDataba
             {
                 HttpStatusCode.NotFound => ApiResponse.Of(ApiStatus.NotFound, code),
                 HttpStatusCode.Unauthorized => ApiResponse.Of(ApiStatus.Unauthorized, code),
+                HttpStatusCode.Forbidden => ApiResponse.Of(ApiStatus.Forbidden, code),
                 _ => ApiResponse.Of(ApiStatus.Failed, code),
             };
         }

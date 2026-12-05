@@ -10,6 +10,7 @@
 @inject ProfileService Profiles
 @inject ILogger<Food> Logger
 @inject IBarcodeScanner Scanner
+@inject LabelScanService Labels
 
 <div class="page">
     <div class="page-head">
@@ -153,6 +154,10 @@
                     <button type="button" class="secondary" id="fill-from-match" disabled="@busy" @onclick="FillOffered">Replace New food with it</button>
                 }
             }
+            @if (Labels.IsAvailable && !choicesFailed && households.Length > 0)
+            {
+                <LabelScan Fill="FillFromLabel" Disabled="busy" />
+            }
             @if (results.Length > 0)
             {
                 <p class="muted small">@(string.IsNullOrWhiteSpace(query) ? "Recently logged" : "Matching foods")</p>
@@ -287,6 +292,10 @@
             {
                 <p class="muted small">Copy the values from the label. They can be for 100 g or ml, or for one serving; the app stores them per 100.</p>
                 <form class="form" id="new-food-form" @onsubmit="SaveFoodAsync" @onsubmit:preventDefault>
+                    @if (AnySuspect)
+                    {
+                        <p class="error small" id="new-food-check">The label checks flagged the highlighted values: compare them with the label before saving.</p>
+                    }
                     @if (households.Length > 1)
                     {
                         <div class="field"><label for="new-food-household">Household</label><select id="new-food-household" @bind="householdId">
@@ -299,7 +308,7 @@
                     <div class="field">
                         <label for="new-food-per">Values are for</label>
                         <div class="inline">
-                            <input id="new-food-per" inputmode="decimal" @bind="foodPer" @bind:event="oninput" />
+                            <input id="new-food-per" inputmode="decimal" class="@SuspectClass(LabelFormField.Per)" aria-describedby="@SuspectNote(LabelFormField.Per)" @bind="foodPer" @bind:event="oninput" />
                             <select id="new-food-basis" aria-label="Measured by" @bind="foodBasis">
                                 <option value="g">g (by weight)</option>
                                 <option value="ml">ml (by volume)</option>
@@ -309,12 +318,12 @@
                     <div class="field"><label for="new-food-portion">Name that amount as a portion (optional, such as "1 slice")</label><input id="new-food-portion" @bind="foodPortion" @bind:event="oninput" /></div>
                     @if (OfferedServing is { } serving)
                     {
-                        <label class="check"><input type="checkbox" id="new-food-serving" @bind="keepServing" /> Also save @ServingPortion (@FieldText(serving, "0.##") @foodBasis) as a portion</label>
+                        <label class="check @SuspectClass(LabelFormField.Serving)"><input type="checkbox" id="new-food-serving" aria-describedby="@SuspectNote(LabelFormField.Serving)" @bind="keepServing" /> Also save @ServingPortion (@FieldText(serving, "0.##") @foodBasis) as a portion</label>
                     }
-                    <div class="field"><label for="new-food-energy">Energy (@EnergyUnitName)</label><input id="new-food-energy" inputmode="decimal" @bind="foodEnergy" @bind:event="oninput" /></div>
-                    <div class="field"><label for="new-food-protein">Protein (g)</label><input id="new-food-protein" inputmode="decimal" @bind="foodProtein" @bind:event="oninput" /></div>
-                    <div class="field"><label for="new-food-carbohydrate">Carbohydrate (g)</label><input id="new-food-carbohydrate" inputmode="decimal" @bind="foodCarbohydrate" @bind:event="oninput" /></div>
-                    <div class="field"><label for="new-food-fat">Fat (g)</label><input id="new-food-fat" inputmode="decimal" @bind="foodFat" @bind:event="oninput" /></div>
+                    <div class="field"><label for="new-food-energy">Energy (@EnergyUnitName)</label><input id="new-food-energy" inputmode="decimal" class="@SuspectClass(LabelFormField.Energy)" aria-describedby="@SuspectNote(LabelFormField.Energy)" @bind="foodEnergy" @bind:event="oninput" /></div>
+                    <div class="field"><label for="new-food-protein">Protein (g)</label><input id="new-food-protein" inputmode="decimal" class="@SuspectClass(LabelFormField.Protein)" aria-describedby="@SuspectNote(LabelFormField.Protein)" @bind="foodProtein" @bind:event="oninput" /></div>
+                    <div class="field"><label for="new-food-carbohydrate">Carbohydrate (g)</label><input id="new-food-carbohydrate" inputmode="decimal" class="@SuspectClass(LabelFormField.Carbohydrate)" aria-describedby="@SuspectNote(LabelFormField.Carbohydrate)" @bind="foodCarbohydrate" @bind:event="oninput" /></div>
+                    <div class="field"><label for="new-food-fat">Fat (g)</label><input id="new-food-fat" inputmode="decimal" class="@SuspectClass(LabelFormField.Fat)" aria-describedby="@SuspectNote(LabelFormField.Fat)" @bind="foodFat" @bind:event="oninput" /></div>
                     <button type="submit" class="primary" id="save-food" disabled="@busy">Save food</button>
                 </form>
             }
@@ -387,6 +396,10 @@
 
     private Prefill? prefill;
     private bool keepServing = true;
+
+    // The fields a label reading filled in that the label checks found suspect. A field is highlighted only while it
+    // still holds what the app put there: once the member has changed it, it is theirs.
+    private IReadOnlySet<LabelFormField> labelSuspect = new HashSet<LabelFormField>();
 
     // The new-food form's fields. The app writes only to a field still holding what it last put there (blank, or a
     // match's values); anything else is the member's own, typed or unticked, which a lookup doesn't overwrite.
@@ -1010,6 +1023,7 @@
             BlankForm.KeepServing);
         SetForm(next);
         prefill = null;
+        labelSuspect = new HashSet<LabelFormField>();
         return current.Barcode == app.Barcode;
     }
 
@@ -1069,6 +1083,7 @@
         foodCarbohydrate = prefill.CarbohydrateText;
         foodFat = prefill.FatText;
         appForm = CurrentForm();
+        labelSuspect = new HashSet<LabelFormField>();
 
         static string Grams(double? grams) => grams is { } g ? FieldText(g, "0.##") : "";
     }
@@ -1191,6 +1206,55 @@
         appForm = BlankForm;
         prefill = null;
         offeredMatch = null;
+        labelSuspect = new HashSet<LabelFormField>();
+    }
+
+    private bool SuspectShown(LabelFormField field) => labelSuspect.Contains(field) && field switch
+    {
+        LabelFormField.Per => foodPer == appForm.Per && foodBasis == appForm.Basis,
+        LabelFormField.Energy => foodEnergy == appForm.Energy,
+        LabelFormField.Protein => foodProtein == appForm.Protein,
+        LabelFormField.Carbohydrate => foodCarbohydrate == appForm.Carbohydrate,
+        LabelFormField.Fat => foodFat == appForm.Fat,
+        _ => OfferedServing is not null && foodBasis == appForm.Basis,
+    };
+
+    private bool AnySuspect => Enum.GetValues<LabelFormField>().Any(SuspectShown);
+
+    private string? SuspectClass(LabelFormField field) => SuspectShown(field) ? "suspect" : null;
+
+    private string? SuspectNote(LabelFormField field) => SuspectShown(field) ? "new-food-check" : null;
+
+    /// <summary>
+    /// Fills the new-food form with the label column the member chose on the confirm screen, as printed: they asked
+    /// for it, so it replaces what the form held, except the barcode and brand, which a label photo doesn't read. The
+    /// energy is shown in the member's unit, the printed figure when the label has one in it, and saved as the
+    /// printed kcal (or the printed kJ converted) unless they change it. Nothing is saved until they save the form.
+    /// </summary>
+    private void FillFromLabel(LabelFill fill)
+    {
+        error = status = barcodeNote = null;
+        offeredMatch = null;
+        var unit = Foods.UnitPrefs.Energy;
+        var kcal = fill.Kcal ?? (fill.Kj is { } kj ? Conversion.Convert(kj, Unit.Kilojoule, Unit.Kilocalorie) : null);
+        var energy = unit == EnergyUnit.Kilojoule && fill.Kj is { } printedKj ? FieldText(printedKj, "0.##")
+            : unit == EnergyUnit.Kilocalorie && fill.Kcal is { } printedKcal ? FieldText(printedKcal, "0.##")
+            : kcal is { } k ? EnergyText(k, unit) : "";
+        prefill = new Prefill(energy, unit, kcal, Grams(fill.Protein), fill.Protein, Grams(fill.Carbohydrate), fill.Carbohydrate,
+            Grams(fill.Fat), fill.Fat, fill.Basis, fill.Serving, "");
+        keepServing = true;
+        if (fill.Name.Length > 0) foodName = fill.Name;
+        foodPer = fill.Per is { } per ? FieldText(per, "0.##") : "";
+        foodBasis = fill.Basis;
+        foodPortion = "";
+        foodEnergy = prefill.EnergyText;
+        foodProtein = prefill.ProteinText;
+        foodCarbohydrate = prefill.CarbohydrateText;
+        foodFat = prefill.FatText;
+        appForm = CurrentForm();
+        labelSuspect = fill.Suspect;
+
+        static string Grams(double? grams) => grams is { } g ? FieldText(g, "0.##") : "";
     }
 
     /// <summary>A blank field is unknown; anything else must be a number.</summary>
