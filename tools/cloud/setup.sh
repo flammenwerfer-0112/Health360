@@ -39,7 +39,7 @@ if [ "$(head -n 1 "$HOME/.bashrc" 2>/dev/null)" != "$PROFILE_LINE" ]; then
   rm -f "$BASHRC_TMP"
 fi
 LINK=/usr/local/bin/dotnet
-if [ ! -e "$LINK" ] || [ "$(readlink "$LINK" 2>/dev/null)" = "$DOTNET_ROOT/dotnet" ]; then
+if { [ ! -e "$LINK" ] && [ ! -L "$LINK" ]; } || [ "$(readlink "$LINK" 2>/dev/null)" = "$DOTNET_ROOT/dotnet" ]; then
   if [ -w /usr/local/bin ]; then ln -sfn "$DOTNET_ROOT/dotnet" "$LINK"; fi
 else
   echo "Note: left existing $LINK in place; shells without ~/.bashrc may run a different dotnet." >&2
