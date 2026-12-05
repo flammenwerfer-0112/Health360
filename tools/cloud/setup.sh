@@ -23,9 +23,27 @@ if ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q "^$SDK_VERSION "; t
   bash /tmp/dotnet-install.sh --version "$SDK_VERSION" --install-dir "$DOTNET_ROOT" --no-path
 fi
 
-# Put the tools on PATH for later shells.
+# Put the tools on PATH for later shells, two ways:
+# - Shells that source ~/.bashrc: the line goes at its top, because the stock file returns early when
+#   non-interactive, so an appended line would never run there.
+# - Shells that read no profile (a plain `bash -c` without BASH_ENV): link dotnet into /usr/local/bin.
 PROFILE_LINE='export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$HOME/.dotnet/tools:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1'
-grep -qxF "$PROFILE_LINE" "$HOME/.bashrc" 2>/dev/null || echo "$PROFILE_LINE" >> "$HOME/.bashrc"
+if [ "$(head -n 1 "$HOME/.bashrc" 2>/dev/null)" != "$PROFILE_LINE" ]; then
+  BASHRC_TMP="$(mktemp)"
+  echo "$PROFILE_LINE" > "$BASHRC_TMP"
+  if [ -e "$HOME/.bashrc" ]; then
+    # grep exits 1 when no other lines remain; any other failure aborts before ~/.bashrc is touched.
+    grep -vxF "$PROFILE_LINE" "$HOME/.bashrc" >> "$BASHRC_TMP" || [ $? -eq 1 ]
+  fi
+  cat "$BASHRC_TMP" > "$HOME/.bashrc"
+  rm -f "$BASHRC_TMP"
+fi
+LINK=/usr/local/bin/dotnet
+if { [ ! -e "$LINK" ] && [ ! -L "$LINK" ]; } || [ "$(readlink "$LINK" 2>/dev/null)" = "$DOTNET_ROOT/dotnet" ]; then
+  if [ -w /usr/local/bin ]; then ln -sfn "$DOTNET_ROOT/dotnet" "$LINK"; fi
+else
+  echo "Note: left existing $LINK in place; shells without ~/.bashrc may run a different dotnet." >&2
+fi
 eval "$PROFILE_LINE"
 
 # Dependencies (locked, as in CI).
