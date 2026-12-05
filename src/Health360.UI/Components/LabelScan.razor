@@ -140,7 +140,7 @@
                 <div class="inline">
                     @if (columns.Count > 0)
                     {
-                        <button type="button" class="primary" id="label-fill" @onclick="FillAsync">Fill New food</button>
+                        <button type="button" class="primary" id="label-fill" disabled="@Disabled" @onclick="FillAsync">Fill New food</button>
                     }
                     <button type="button" class="secondary" id="label-done" @onclick="Reset">Discard</button>
                 </div>
@@ -176,6 +176,9 @@
     // Bumped on every reset, so a read that finishes after the member moved on (or another profile signed in) is dropped.
     private int generation;
 
+    // Cancels the read in flight when the scan is reset or the page is left, so the photo stops being sent.
+    private CancellationTokenSource? readCancel;
+
     private string PhotoUrl => photo is null ? "" : "data:image/jpeg;base64," + Convert.ToBase64String(photo);
 
     private static readonly (LabelField Field, string Name, string Unit)[] Rows =
@@ -209,6 +212,7 @@
     private void Reset()
     {
         generation++;
+        CancelRead();
         stage = Stage.Idle;
         working = false;
         photo = null;
@@ -304,9 +308,16 @@
         note = null;
         working = true;
         Health360.LocalDb.LabelReadResult result;
+        CancelRead();
+        readCancel = new CancellationTokenSource();
         try
         {
-            result = await Labels.ReadAsync(jpeg);
+            result = await Labels.ReadAsync(jpeg, readCancel.Token);
+        }
+        catch (OperationCanceledException) when (started != generation)
+        {
+            // Cancelled by a reset, a profile change or leaving the page: nothing of it is shown.
+            return;
         }
         catch (Exception x) when (x is not OperationCanceledException)
         {
@@ -337,11 +348,25 @@
             case Health360.LocalDb.LabelReadStatus.ConsentRequired:
                 // Allowed here but not synced yet, the server acts on the decision it has; withdrawn meanwhile (on
                 // another device, say), the member is asked again.
-                if (await Labels.HasPhotoAiAsync())
+                bool allowedHere;
+                try
+                {
+                    allowedHere = await Labels.HasPhotoAiAsync();
+                }
+                catch (Exception x) when (x is not OperationCanceledException)
+                {
+                    if (started != generation) return;
+                    Log(Logger, "consent read", x.GetType().Name);
+                    note = "Couldn't read your settings on this device. Try again.";
+                    break;
+                }
+
+                if (started != generation) return;
+                if (allowedHere)
                 {
                     note = "Your permission for AI to read photos hasn't reached the server yet. Try again once you're online and it has synced.";
                 }
-                else if (started == generation)
+                else
                 {
                     stage = Stage.Consent;
                 }
@@ -428,5 +453,21 @@
 
     private static void Log(ILogger logger, string what, string error) => FailedMessage(logger, what, error, null);
 
-    public void Dispose() => Profiles.Changed -= ProfileChanged;
+    private void CancelRead()
+    {
+        if (readCancel is null) return;
+        // Cancelled, not disposed: the read may still be registering with the token as it unwinds.
+        readCancel.Cancel();
+        readCancel = null;
+    }
+
+    public void Dispose()
+    {
+        Profiles.Changed -= ProfileChanged;
+        // Whatever is still running (a read, the camera) finds the scan gone; the photo is let go.
+        generation++;
+        CancelRead();
+        photo = null;
+        reading = null;
+    }
 }

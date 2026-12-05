@@ -116,6 +116,9 @@
     private bool photoAiSaved;
     private string? photoAiError, photoAiProfile;
 
+    // Bumped by every read or save of the choice, so only the latest one's outcome, for the profile now shown, lands.
+    private int photoAiRun;
+
     protected override async Task OnInitializedAsync()
     {
         Profiles.Changed += ProfileChanged;
@@ -139,18 +142,21 @@
     private async Task LoadPhotoAiAsync()
     {
         var profileId = Profiles.Profile?.Id;
+        var run = ++photoAiRun;
         photoAiProfile = profileId;
         if (profileId is null) return;
         try
         {
             var allowed = await Labels.HasPhotoAiAsync();
-            if (Profiles.Profile?.Id == profileId) photoAi = allowed;
+            if (PhotoAiCurrent(run, profileId)) photoAi = allowed;
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            photoAiError = "Couldn't read this choice on this device. Leave Settings and come back to try again.";
+            if (PhotoAiCurrent(run, profileId)) photoAiError = "Couldn't read this choice on this device. Leave Settings and come back to try again.";
         }
     }
+
+    private bool PhotoAiCurrent(int run, string? profileId) => run == photoAiRun && Profiles.Profile?.Id == profileId;
 
     private async Task SetPhotoAiAsync(bool allowed)
     {
@@ -158,16 +164,17 @@
         photoAiError = null;
         photoAiSaved = false;
         var profileId = Profiles.Profile?.Id;
+        var run = ++photoAiRun;
         try
         {
             await Labels.SetPhotoAiAsync(allowed);
-            if (Profiles.Profile?.Id != profileId) return;
+            if (!PhotoAiCurrent(run, profileId)) return;
             photoAi = allowed;
             photoAiSaved = true;
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            photoAiError = "Couldn't save your choice on this device. Please try again.";
+            if (PhotoAiCurrent(run, profileId)) photoAiError = "Couldn't save your choice on this device. Please try again.";
         }
         finally
         {

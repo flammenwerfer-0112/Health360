@@ -51,6 +51,14 @@ public sealed class LabelScanTests : AppTestContext
 
     private async Task<IRenderedComponent<Routes>> ReadAsync(LabelReadResult answer, string unitPrefs = "{\"energy\":\"kcal\"}")
     {
+        var (cut, read) = await StartReadAsync(answer, unitPrefs);
+        await read;
+        return cut;
+    }
+
+    // Up to tapping "Read label"; the returned task is that tap's handler, which finishes when the read does.
+    private async Task<(IRenderedComponent<Routes> Cut, Task Read)> StartReadAsync(LabelReadResult answer, string unitPrefs = "{\"energy\":\"kcal\"}")
+    {
         await AllowAsync();
         var cut = await FoodAsync(unitPrefs);
         App.Labels.Next = answer;
@@ -58,8 +66,7 @@ public sealed class LabelScanTests : AppTestContext
         cut.WaitForAssertion(() => cut.Find("#label-take"), Wait);
         await ClickAsync(cut, "#label-take");
         cut.WaitForAssertion(() => cut.Find("#label-read"), Wait);
-        await ClickAsync(cut, "#label-read");
-        return cut;
+        return (cut, ClickAsync(cut, "#label-read"));
     }
 
     [Fact]
@@ -239,6 +246,111 @@ public sealed class LabelScanTests : AppTestContext
         var result = await Services.GetRequiredService<LabelScanService>().ReadAsync(LabelPhoto.Prepare(Jpegs.WithGps())!, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(LabelReadStatus.ConsentRequired, result.Status);
         Assert.Empty(App.Labels.Photos);
+    }
+
+    [Fact]
+    public async Task A_label_without_a_name_clears_a_name_the_app_filled_in_but_keeps_one_the_member_typed()
+    {
+        var unnamed = new LabelReadResult(LabelReadStatus.Read, Cereal with { ProductName = null }, []);
+        var cut = await ReadAsync(new LabelReadResult(LabelReadStatus.Read, Cereal, []));
+        cut.WaitForAssertion(() => cut.Find("#label-fill"), Wait);
+        await ClickAsync(cut, "#label-fill");
+        cut.WaitForAssertion(() => Assert.Equal("Oat Crunch", Value(cut, "#new-food-name")), Wait);
+
+        // A second label, of a product whose name isn't in the photo: the first one's name goes.
+        App.Labels.Next = unnamed;
+        await ScanAndFillAsync(cut);
+        cut.WaitForAssertion(() => Assert.Equal("", Value(cut, "#new-food-name")), Wait);
+
+        await TypeAsync(cut, "#new-food-name", "Granola");
+        await ScanAndFillAsync(cut);
+        cut.WaitForAssertion(() => Assert.Equal("400", Value(cut, "#new-food-energy")), Wait);
+        Assert.Equal("Granola", Value(cut, "#new-food-name"));
+    }
+
+    private async Task ScanAndFillAsync(IRenderedComponent<Routes> cut)
+    {
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#label-take"), Wait);
+        await ClickAsync(cut, "#label-take");
+        cut.WaitForAssertion(() => cut.Find("#label-read"), Wait);
+        await ClickAsync(cut, "#label-read");
+        cut.WaitForAssertion(() => cut.Find("#label-fill"), Wait);
+        await ClickAsync(cut, "#label-fill");
+    }
+
+    [Fact]
+    public async Task While_a_barcode_lookup_runs_the_reading_cannot_be_filled_in()
+    {
+        var lookup = new GatedSource();
+        App.BarcodeSources.Add(lookup);
+        var cut = await ReadAsync(new LabelReadResult(LabelReadStatus.Read, Cereal, []));
+        cut.WaitForAssertion(() => cut.Find("#label-fill"), Wait);
+
+        await TypeAsync(cut, "#food-barcode", "036000291452");
+        var looking = SubmitAsync(cut, "#look-up-barcode");
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#label-fill").HasAttribute("disabled")), Wait);
+
+        lookup.Gate.SetResult();
+        await looking;
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#label-fill").HasAttribute("disabled")), Wait);
+        await ClickAsync(cut, "#label-fill");
+        cut.WaitForAssertion(() => Assert.Equal("Oat Crunch", Value(cut, "#new-food-name")), Wait);
+    }
+
+    [Fact]
+    public async Task Leaving_the_tab_cancels_a_read_in_flight()
+    {
+        App.Labels.Gate = new TaskCompletionSource();
+        var (cut, read) = await StartReadAsync(new LabelReadResult(LabelReadStatus.Read, Cereal, []));
+        await UntilAsync(() => App.Labels.Photos.Count == 1);
+        Assert.False(App.Labels.LastToken.IsCancellationRequested);
+
+        await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo("settings"));
+        cut.WaitForAssertion(() => Assert.Equal("Settings", cut.Find("h1").TextContent), Wait);
+
+        Assert.True(App.Labels.LastToken.IsCancellationRequested);
+        await read;
+    }
+
+    [Fact]
+    public async Task Cancelling_while_reading_drops_the_answer()
+    {
+        App.Labels.Gate = new TaskCompletionSource();
+        var (cut, read) = await StartReadAsync(new LabelReadResult(LabelReadStatus.Read, Cereal, []));
+        await UntilAsync(() => App.Labels.Photos.Count == 1);
+
+        await ClickAsync(cut, "#label-discard");
+        await read;
+        cut.WaitForAssertion(() => cut.Find("#scan-label"), Wait);
+        Assert.True(App.Labels.LastToken.IsCancellationRequested);
+        Assert.Empty(cut.FindAll("#label-confirm"));
+        Assert.Empty(cut.FindAll("#label-note"));
+    }
+
+    /// <summary>An online barcode source that answers "not found" once its gate opens.</summary>
+    private sealed class GatedSource : IBarcodeOnlineSource
+    {
+        public TaskCompletionSource Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Health360.Contracts.Nutrition.BarcodeSource Source => Health360.Contracts.Nutrition.BarcodeSource.OpenFoodFacts;
+
+        public async Task<BarcodeStepResult> FindAsync(string gtin, CancellationToken cancellationToken)
+        {
+            await Gate.Task.WaitAsync(cancellationToken);
+            return BarcodeStepResult.NotFound;
+        }
+    }
+
+    // The reader is called after the last render, so a render-driven wait wouldn't see it: this one polls.
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + Wait;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the reader.");
+            await Task.Delay(20, Xunit.TestContext.Current.CancellationToken);
+        }
     }
 
     private static string Value(IRenderedComponent<Routes> cut, string selector) => cut.Find(selector).GetAttribute("value") ?? "";

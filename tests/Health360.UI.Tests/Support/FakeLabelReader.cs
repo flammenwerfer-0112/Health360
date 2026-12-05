@@ -9,9 +9,21 @@ public sealed class FakeLabelReader : ILabelReader
 
     public List<byte[]> Photos { get; } = [];
 
-    public Task<LabelReadResult> ReadAsync(byte[] jpeg, CancellationToken cancellationToken)
+    /// <summary>When set, a read waits for it (or for its cancellation) before answering.</summary>
+    public TaskCompletionSource? Gate { get; set; }
+
+    /// <summary>The token the last read was given.</summary>
+    public CancellationToken LastToken { get; private set; }
+
+    public async Task<LabelReadResult> ReadAsync(byte[] jpeg, CancellationToken cancellationToken)
     {
         Photos.Add(jpeg);
-        return Task.FromResult(Next);
+        LastToken = cancellationToken;
+        if (Gate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        return Next;
     }
 }
