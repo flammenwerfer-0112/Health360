@@ -77,10 +77,18 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
     public async Task AWeighInRightAfterTheLastOneWasSentStillUploadsWhileConnected()
     {
         await A1.DrainAsync();
+        var ids = new List<string>();
         for (var i = 0; i < 30; i++)
         {
-            await A1.AddWeightAsync(70 + i);
+            ids.Add(await A1.AddWeightAsync(70 + i));
             await Wait.ForAsync(A1.PendingAsync, n => n == 0, TimeSpan.FromSeconds(10));
+        }
+
+        // Leaving the queue isn't enough: a rejected write leaves it too. Each must have been accepted.
+        foreach (var id in ids)
+        {
+            Assert.Empty(await IdsAsync(A1, "SELECT row_id AS Id FROM failed_uploads WHERE row_id = ?", id));
+            await A1.SyncedAsync("measurements", id);
         }
     }
 
