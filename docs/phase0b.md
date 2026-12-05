@@ -95,7 +95,9 @@ Not yet tested against a real Auth server: the `/auth/v1/user` check and the JWK
 
 Configuration: `Anthropic:ApiKey` (or `ANTHROPIC_API_KEY`; keep it in user secrets or the host's secret store), `Anthropic:Model`, `Anthropic:MaxRetries` (SDK retries, default 2), `Anthropic:Timeout` and `Anthropic:RequestsPerUserPerHour`.
 
-Tests: `AiHelloTests` runs the real SDK against `FakeAnthropic`, an HTTP handler that records requests and replays canned Messages API responses, so CI makes no live calls. `AiHelloContractTests` pins the generated schema and the validators. Not yet done: per-profile daily quotas and `ai_generations` usage logging, prompt caching, and a run against the live API (deferred to `ai-label-ocr` in Phase 1).
+`ClaudeRequest.Jpegs` sends images (already stripped of metadata by the caller) as base64 blocks ahead of the prompt, and again in a repair round; `/ai/label-ocr` (PLAN.md step 1.3) is the first endpoint to use it. `AiJsonContext` reads numbers strictly: the web defaults would also accept numbers written as strings, and the generated schema would then offer strings with a regex pattern.
+
+Tests: `AiHelloTests` runs the real SDK against `FakeAnthropic`, an HTTP handler that records requests and replays canned Messages API responses, so CI makes no live calls. `AiHelloContractTests` pins the generated schema and the validators. Not yet done: per-profile daily quotas and `ai_generations` usage logging, prompt caching, and a run against the live API (deferred to `ai-label-ocr` in Phase 1; that endpoint now exists and is tested against recorded responses, but has not yet been run live).
 
 ## Local database
 

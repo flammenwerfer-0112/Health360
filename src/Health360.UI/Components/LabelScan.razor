@@ -1,0 +1,473 @@
+@implements IDisposable
+@using Health360.Contracts.Ai
+@using Health360.Domain.Nutrition
+@using System.Globalization
+@inject LabelScanService Labels
+@inject ProfileService Profiles
+@inject IPhotoCapture Capture
+@inject ILogger<LabelScan> Logger
+
+@* Reading a nutrition label from a photo (docs/FEATURES.md, Nutrition-label OCR): consent, a framing guide, the photo
+   to check, and the values to confirm. Nothing here saves a food: Fill hands one column to the New food form. *@
+<div class="label-scan" id="label-scan">
+    @switch (stage)
+    {
+        case Stage.Idle:
+            <button type="button" class="secondary" id="scan-label" disabled="@(Disabled || working)" @onclick="StartAsync">Scan a label</button>
+            break;
+
+        case Stage.Consent:
+            <div class="confirm" role="alertdialog" aria-labelledby="photo-ai-title" aria-describedby="photo-ai-body">
+                <p class="strong" id="photo-ai-title">Let AI read your label photos?</p>
+                <div id="photo-ai-body">
+                    <p>@PhotoAiText.What</p>
+                    <p class="muted small">@PhotoAiText.Withdraw</p>
+                </div>
+                <div class="inline">
+                    <button type="button" class="primary" id="photo-ai-allow" disabled="@working" @onclick="AllowAsync">Allow</button>
+                    <button type="button" class="secondary" id="photo-ai-decline" disabled="@working" @onclick="Reset">Not now</button>
+                </div>
+            </div>
+            break;
+
+        case Stage.Guide:
+            <div class="label-guide" id="label-guide">
+                <svg class="label-frame" viewBox="0 0 120 160" role="img" aria-labelledby="label-frame-title">
+                    <title id="label-frame-title">Hold the camera so the nutrition table fills the frame, straight on</title>
+                    <rect x="4" y="4" width="112" height="152" rx="10" class="frame-device" />
+                    <path d="M18 22 v-8 h10 M92 14 h10 v8 M102 138 v8 h-10 M28 146 h-10 v-8" class="frame-corners" />
+                    <rect x="26" y="30" width="68" height="100" rx="2" class="frame-label" />
+                    <line x1="32" y1="42" x2="88" y2="42" class="frame-rule" />
+                    @for (var line = 0; line < 7; line++)
+                    {
+                        <line x1="32" y1="@(54 + line * 11)" x2="@(line % 2 == 0 ? 80 : 70)" y2="@(54 + line * 11)" class="frame-text" />
+                    }
+                </svg>
+                <ul class="small">
+                    <li>Fill the frame with the whole nutrition table, the serving size included.</li>
+                    <li>Hold the camera straight on, with the pack flat and the light even, so no value is hidden by glare or a fold.</li>
+                    <li>Only the table: no faces or other papers.</li>
+                </ul>
+                <div class="inline">
+                    @if (Capture.CanTakePhoto)
+                    {
+                        <button type="button" class="primary" id="label-take" disabled="@working" @onclick="() => CaptureAsync(true)">Take photo</button>
+                    }
+                    <button type="button" class="@(Capture.CanTakePhoto ? "secondary" : "primary")" id="label-pick" disabled="@working" @onclick="() => CaptureAsync(false)">Choose a photo</button>
+                    <button type="button" class="secondary" id="label-cancel" disabled="@working" @onclick="Reset">Cancel</button>
+                </div>
+            </div>
+            break;
+
+        case Stage.Preview:
+            <div class="label-preview" id="label-preview">
+                <img src="@PhotoUrl" alt="The label photo to read" />
+                <p class="muted small">Check every value on the table is sharp and readable before sending it.</p>
+                <div class="inline">
+                    <button type="button" class="primary" id="label-read" disabled="@working" @onclick="ReadAsync">Read label</button>
+                    <button type="button" class="secondary" id="label-retake" disabled="@working" @onclick="() => stage = Stage.Guide">Retake</button>
+                    <button type="button" class="secondary" id="label-discard" @onclick="Reset">Cancel</button>
+                </div>
+                @if (working)
+                {
+                    <p class="muted small" role="status">Reading the label. This can take a little while.</p>
+                }
+            </div>
+            break;
+
+        case Stage.Confirm when reading is not null:
+            <div class="label-confirm" id="label-confirm" aria-labelledby="label-confirm-title">
+                <p class="strong" id="label-confirm-title">Check these against the label@(reading.ProductName is { } product ? $": {product}" : "")</p>
+                @if (issues.Count > 0)
+                {
+                    <ul class="error small" id="label-issues">
+                        @foreach (var issue in issues)
+                        {
+                            <li>@IssueText(issue)</li>
+                        }
+                    </ul>
+                }
+                else
+                {
+                    <p class="muted small">The values agree with each other, but the photo can still have been misread: compare each one with the label.</p>
+                }
+                @if (reading.ServingSizeText is { } servingText)
+                {
+                    <p class="small @(Suspect(null, LabelField.ServingSize) ? "suspect" : "")" id="label-serving">Serving size: @servingText@(Suspect(null, LabelField.ServingSize) ? " (check)" : "")</p>
+                }
+                <table class="label-values" id="label-values">
+                    <caption class="muted small">Values read from the photo; ones to check are marked.</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Nutrient</th>
+                            @if (reading.PerServing is not null) { <th scope="col">Per serving</th> }
+                            @if (reading.Per100 is not null) { <th scope="col">Per 100 @(reading.Per100Unit)</th> }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var (field, name, unitName) in Rows)
+                        {
+                            <tr>
+                                <th scope="row">@name</th>
+                                @if (reading.PerServing is { } perServing) { @Cell(LabelColumn.PerServing, field, perServing, unitName) }
+                                @if (reading.Per100 is { } per100) { @Cell(LabelColumn.Per100, field, per100, unitName) }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (reading.Allergens.Count > 0)
+                {
+                    <p class="small" id="label-allergens">Allergens on the label: @string.Join(", ", reading.Allergens). They aren't saved with the food.</p>
+                }
+                @if (columns.Count == 0)
+                {
+                    <p class="muted small">The label's values aren't given for an amount in g or ml, so type them under New food.</p>
+                }
+                else
+                {
+                    @if (columns.Count > 1)
+                    {
+                        <fieldset class="choice-group">
+                            <legend class="small">Fill New food with</legend>
+                            @foreach (var option in columns)
+                            {
+                                <label class="check"><input type="radio" name="label-column" id="@($"label-column-{ColumnId(option)}")" checked="@(column == option)" @onchange="() => column = option" /> @ColumnName(option)</label>
+                            }
+                        </fieldset>
+                    }
+                    <p class="muted small">Filling New food doesn't save anything: correct anything that differs from the label, then save the food.</p>
+                }
+                <div class="inline">
+                    @if (columns.Count > 0)
+                    {
+                        <button type="button" class="primary" id="label-fill" disabled="@Disabled" @onclick="FillAsync">Fill New food</button>
+                    }
+                    <button type="button" class="secondary" id="label-done" @onclick="Reset">Discard</button>
+                </div>
+            </div>
+            break;
+    }
+    @if (note is not null)
+    {
+        <p class="muted small" id="label-note" role="status">@note</p>
+    }
+</div>
+
+@code {
+    /// <summary>Called with the column the member chose to fill New food with.</summary>
+    [Parameter] public EventCallback<LabelFill> Fill { get; set; }
+
+    /// <summary>While the page is busy saving.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    private enum Stage { Idle, Consent, Guide, Preview, Confirm }
+
+    private Stage stage;
+    private bool working;
+    private string? note, watchedProfile;
+
+    // The photo held only in memory, already stripped; it is dropped once read or discarded, and never stored.
+    private byte[]? photo;
+    private LabelOcrOutput? reading;
+    private IReadOnlyList<LabelIssue> issues = [];
+    private IReadOnlyList<LabelColumn> columns = [];
+    private LabelColumn column;
+
+    // Bumped on every reset, so a read that finishes after the member moved on (or another profile signed in) is dropped.
+    private int generation;
+
+    // Cancels the read in flight when the scan is reset or the page is left, so the photo stops being sent.
+    private CancellationTokenSource? readCancel;
+
+    private string PhotoUrl => photo is null ? "" : "data:image/jpeg;base64," + Convert.ToBase64String(photo);
+
+    private static readonly (LabelField Field, string Name, string Unit)[] Rows =
+    [
+        (LabelField.EnergyKcal, "Energy", "kcal"),
+        (LabelField.EnergyKj, "Energy", "kJ"),
+        (LabelField.Protein, "Protein", "g"),
+        (LabelField.Carbohydrate, "Carbohydrate", "g"),
+        (LabelField.Fat, "Fat", "g"),
+        (LabelField.Fiber, "Fiber", "g"),
+        (LabelField.SugarAlcohols, "Sugar alcohols", "g"),
+        (LabelField.Alcohol, "Alcohol", "g"),
+        (LabelField.OrganicAcids, "Organic acids", "g"),
+    ];
+
+    protected override void OnInitialized()
+    {
+        watchedProfile = Profiles.Profile?.Id;
+        Profiles.Changed += ProfileChanged;
+    }
+
+    // Another profile signed in: nothing of the previous one's photo or reading stays.
+    private void ProfileChanged() => _ = InvokeAsync(() =>
+    {
+        if (Profiles.Profile?.Id == watchedProfile) return;
+        watchedProfile = Profiles.Profile?.Id;
+        Reset();
+        StateHasChanged();
+    });
+
+    private void Reset()
+    {
+        generation++;
+        CancelRead();
+        stage = Stage.Idle;
+        working = false;
+        photo = null;
+        reading = null;
+        issues = [];
+        columns = [];
+        note = null;
+    }
+
+    private async Task StartAsync()
+    {
+        Reset();
+        var started = generation;
+        working = true;
+        try
+        {
+            var allowed = await Labels.HasPhotoAiAsync();
+            if (started != generation) return;
+            stage = allowed ? Stage.Guide : Stage.Consent;
+        }
+        catch (Exception x) when (x is not OperationCanceledException)
+        {
+            if (started != generation) return;
+            Log(Logger, "consent read", x.GetType().Name);
+            note = "Couldn't read your settings on this device. Try again.";
+        }
+        finally
+        {
+            if (started == generation) working = false;
+        }
+    }
+
+    private async Task AllowAsync()
+    {
+        var started = generation;
+        working = true;
+        try
+        {
+            await Labels.SetPhotoAiAsync(true);
+            if (started != generation) return;
+            stage = Stage.Guide;
+        }
+        catch (Exception x) when (x is not OperationCanceledException)
+        {
+            if (started != generation) return;
+            Log(Logger, "consent save", x.GetType().Name);
+            note = "Couldn't save your choice on this device. Try again.";
+        }
+        finally
+        {
+            if (started == generation) working = false;
+        }
+    }
+
+    private async Task CaptureAsync(bool take)
+    {
+        var started = generation;
+        note = null;
+        working = true;
+        CapturedPhoto? captured;
+        try
+        {
+            captured = take ? await Capture.TakeAsync() : await Capture.PickAsync();
+        }
+        catch (Exception x) when (x is not OperationCanceledException)
+        {
+            if (started != generation) return;
+            Log(Logger, "label photo", x.GetType().Name);
+            note = "The camera couldn't take the photo. Try again, or choose a photo.";
+            return;
+        }
+        finally
+        {
+            if (started == generation) working = false;
+        }
+
+        if (started != generation || captured is null) return;
+        // Stripped as soon as it arrives, so nothing it carried (location, camera, times) is shown, kept or sent.
+        photo = Health360.LocalDb.LabelPhoto.Prepare(captured.Photo);
+        if (photo is null)
+        {
+            note = "That photo can't be read here. Take a new one, or choose a JPEG photo that's the right way up.";
+            return;
+        }
+
+        stage = Stage.Preview;
+    }
+
+    private async Task ReadAsync()
+    {
+        if (photo is not { } jpeg) return;
+        var started = generation;
+        note = null;
+        working = true;
+        Health360.LocalDb.LabelReadResult result;
+        CancelRead();
+        readCancel = new CancellationTokenSource();
+        try
+        {
+            result = await Labels.ReadAsync(jpeg, readCancel.Token);
+        }
+        catch (OperationCanceledException) when (started != generation)
+        {
+            // Cancelled by a reset, a profile change or leaving the page: nothing of it is shown.
+            return;
+        }
+        catch (Exception x) when (x is not OperationCanceledException)
+        {
+            if (started != generation) return;
+            Log(Logger, "label read", x.GetType().Name);
+            note = "Couldn't read the label. Try again.";
+            return;
+        }
+        finally
+        {
+            if (started == generation) working = false;
+        }
+
+        if (started != generation) return;
+        switch (result.Status)
+        {
+            case Health360.LocalDb.LabelReadStatus.Read:
+                photo = null;
+                reading = result.Reading;
+                issues = result.Issues;
+                columns = LabelFill.Columns(reading!);
+                column = columns.FirstOrDefault();
+                stage = Stage.Confirm;
+                break;
+            case Health360.LocalDb.LabelReadStatus.NoLabel:
+                note = "No nutrition label could be read in that photo. Retake it with the whole table in the frame.";
+                break;
+            case Health360.LocalDb.LabelReadStatus.ConsentRequired:
+                // Allowed here but not synced yet, the server acts on the decision it has; withdrawn meanwhile (on
+                // another device, say), the member is asked again.
+                bool allowedHere;
+                try
+                {
+                    allowedHere = await Labels.HasPhotoAiAsync();
+                }
+                catch (Exception x) when (x is not OperationCanceledException)
+                {
+                    if (started != generation) return;
+                    Log(Logger, "consent read", x.GetType().Name);
+                    note = "Couldn't read your settings on this device. Try again.";
+                    break;
+                }
+
+                if (started != generation) return;
+                if (allowedHere)
+                {
+                    note = "Your permission for AI to read photos hasn't reached the server yet. Try again once you're online and it has synced.";
+                }
+                else
+                {
+                    stage = Stage.Consent;
+                }
+
+                break;
+            case Health360.LocalDb.LabelReadStatus.UnusablePhoto:
+                note = "That photo can't be read here. Take a new one.";
+                break;
+            case Health360.LocalDb.LabelReadStatus.Refused:
+                note = "That photo couldn't be read. Retake it showing only the nutrition table, or type the values under New food.";
+                break;
+            case Health360.LocalDb.LabelReadStatus.SignedOut:
+                note = "Reading a label needs you to be signed in. Type the values under New food instead.";
+                break;
+            default:
+                note = "Reading labels isn't available right now (offline, or the server is busy). Try again later, or type the values under New food.";
+                break;
+        }
+    }
+
+    private async Task FillAsync()
+    {
+        if (reading is null || columns.Count == 0) return;
+        var fill = LabelFill.From(reading, issues, column);
+        Reset();
+        note = fill.Suspect.Count > 0
+            ? "New food is filled in from the label. Check the highlighted values, then save it."
+            : "New food is filled in from the label. Check it, then save it.";
+        await Fill.InvokeAsync(fill);
+    }
+
+    private bool Suspect(LabelColumn? where, LabelField field) =>
+        issues.Any(i => (where is null || i.Column is null || i.Column == where) && i.Fields.Contains(field));
+
+    private RenderFragment Cell(LabelColumn where, LabelField field, LabelOcrValues values, string unit) => __builder =>
+    {
+        var value = Value(values, field);
+        var suspect = Suspect(where, field);
+        <td class="@(suspect ? "suspect" : "")">@(value is { } v ? $"{v.ToString("0.##", CultureInfo.CurrentCulture)} {unit}" : "—")@(suspect ? " (check)" : "")</td>
+    };
+
+    private static double? Value(LabelOcrValues values, LabelField field) => field switch
+    {
+        LabelField.EnergyKcal => values.EnergyKcal,
+        LabelField.EnergyKj => values.EnergyKj,
+        LabelField.Protein => values.Protein,
+        LabelField.Carbohydrate => values.Carbohydrate,
+        LabelField.Fat => values.Fat,
+        LabelField.Fiber => values.Fiber,
+        LabelField.SugarAlcohols => values.SugarAlcohols,
+        LabelField.Alcohol => values.Alcohol,
+        _ => values.OrganicAcids,
+    };
+
+    private string ColumnName(LabelColumn option) => option == LabelColumn.Per100
+        ? $"Per 100 {reading!.Per100Unit}"
+        : reading!.ServingSizeUnit is { } unit && reading.ServingSize is { } size
+            ? $"Per serving ({size.ToString("0.##", CultureInfo.CurrentCulture)} {unit})"
+            : "Per serving";
+
+    private static string ColumnId(LabelColumn option) => option == LabelColumn.Per100 ? "per-100" : "per-serving";
+
+    private static string IssueText(LabelIssue issue)
+    {
+        var where = issue.Column switch
+        {
+            LabelColumn.PerServing => " (per serving)",
+            LabelColumn.Per100 => " (per 100)",
+            _ => "",
+        };
+        return issue.Kind switch
+        {
+            LabelIssueKind.EnergyDoesNotMatchMacros => "The energy doesn't match the protein, carbohydrate and fat" + where + ".",
+            LabelIssueKind.KilojoulesDoNotMatchKilocalories => "The kJ and kcal values don't match each other" + where + ".",
+            LabelIssueKind.MacrosExceedWeight => "Protein, carbohydrate and fat weigh more than the amount they're for" + where + ".",
+            LabelIssueKind.EnergyTooDense => "The energy is more than that amount of food can hold" + where + ".",
+            _ => "The per-serving and per-100 values don't agree with the serving size.",
+        };
+    }
+
+    // The kind of step and the exception's type only: never the photo or the values read.
+    private static readonly Action<ILogger, string, string, Exception?> FailedMessage =
+        LoggerMessage.Define<string, string>(LogLevel.Warning, new EventId(1, "LabelScanFailed"), "Label scan couldn't complete the {What}: {Error}");
+
+    private static void Log(ILogger logger, string what, string error) => FailedMessage(logger, what, error, null);
+
+    private void CancelRead()
+    {
+        if (readCancel is null) return;
+        // Cancelled, not disposed: the read may still be registering with the token as it unwinds.
+        readCancel.Cancel();
+        readCancel = null;
+    }
+
+    public void Dispose()
+    {
+        Profiles.Changed -= ProfileChanged;
+        // Whatever is still running (a read, the camera) finds the scan gone; the photo is let go.
+        generation++;
+        CancelRead();
+        photo = null;
+        reading = null;
+    }
+}

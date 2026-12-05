@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using Health360.Contracts.Nutrition;
 using Health360.Domain.Nutrition;
@@ -27,9 +26,9 @@ public sealed class ApiBarcodeSourceTests
 
     private static string ServerJson(BarcodeMatch match) => JsonSerializer.Serialize(match, Web);
 
-    private static (ApiClient Api, Api Server, FixedSession Session, MemoryOwnerStore Owner) Create(string baseUrl = "http://127.0.0.1:5080")
+    private static (ApiClient Api, FakeApi Server, FixedSession Session, MemoryOwnerStore Owner) Create(string baseUrl = "http://127.0.0.1:5080")
     {
-        var server = new Api();
+        var server = new FakeApi();
         var http = new HttpClient(server) { BaseAddress = ApiClient.BaseAddress(new Uri(baseUrl)) };
         var session = new FixedSession(new SessionToken("user-a", "user-token"));
         var owner = new MemoryOwnerStore { Owner = "user-a" };
@@ -196,7 +195,7 @@ public sealed class ApiBarcodeSourceTests
     {
         var directory = Path.Combine(Path.GetTempPath(), "health360-api-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        var server = new Api();
+        var server = new FakeApi();
         var services = new ServiceCollection()
             .AddLogging()
             .AddSingleton(new SyncEndpoints(new Uri("http://127.0.0.1:54321"), "anon", new Uri("http://127.0.0.1:8080")))
@@ -241,26 +240,4 @@ public sealed class ApiBarcodeSourceTests
     [InlineData("https://api.example.test/health360/", "https://api.example.test/health360/")]
     public void The_base_address_ends_with_a_slash(string url, string expected) =>
         Assert.Equal(expected, ApiClient.BaseAddress(new Uri(url)).AbsoluteUri);
-
-    private sealed class Api : HttpMessageHandler
-    {
-        private readonly Queue<Func<HttpResponseMessage>> responses = new();
-
-        public List<(string Line, string? Authorization)> Requests { get; } = [];
-
-        public void Reply(HttpStatusCode status, string body) =>
-            responses.Enqueue(() => new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
-
-        public void Fail() => responses.Enqueue(() => throw new HttpRequestException("connection refused"));
-
-        // HttpClient's own timeout surfaces as a TaskCanceledException the caller didn't ask for.
-        public void TimeOut() => responses.Enqueue(() => throw new TaskCanceledException("timed out"));
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Requests.Add(($"{request.Method} {request.RequestUri!.AbsolutePath}", request.Headers.Authorization?.ToString()));
-            return Task.FromResult(responses.Dequeue()());
-        }
-    }
 }

@@ -6,8 +6,11 @@ namespace Health360.LocalDb;
 internal static class Timestamps
 {
     /// <summary>UTC with milliseconds, as JavaScript's <c>toISOString()</c> writes it.</summary>
-    public static string UtcNow(TimeProvider clock) =>
-        clock.GetUtcNow().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+    public static string UtcNow(TimeProvider clock) => Utc(clock.GetUtcNow());
+
+    /// <summary><paramref name="instant"/> in the same form as <see cref="UtcNow"/>.</summary>
+    public static string Utc(DateTimeOffset instant) =>
+        instant.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
     /// <summary>Today in the clock's local time zone, as <c>YYYY-MM-DD</c> (event rows store a local day).</summary>
     public static string LocalDate(TimeProvider clock) =>

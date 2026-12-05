@@ -20,6 +20,12 @@ public static class LocalDbServices
     public static readonly TimeSpan ApiRequestTimeout = TimeSpan.FromSeconds(20);
 
     /// <summary>
+    /// How long reading a label photo may take: Claude reads the image, and a reading the server's checks refuse is
+    /// sent back once for repair, so it can take two model calls.
+    /// </summary>
+    public static readonly TimeSpan AiRequestTimeout = TimeSpan.FromSeconds(90);
+
+    /// <summary>
     /// Registers the PowerSync database, the PostgREST writer, the connector and <see cref="LocalDatabase"/>.
     /// The host registers what is platform- or session-specific: <see cref="SyncEndpoints"/>,
     /// <see cref="ISupabaseSession"/>, <see cref="IDatabaseOwnerStore"/> and logging.
@@ -91,7 +97,8 @@ public static class LocalDbServices
 
     /// <summary>
     /// Registers <see cref="ApiClient"/> for <c>Health360.Server</c> at the host's <see cref="ApiEndpoint"/>, and the
-    /// API's barcode steps (Open Food Facts, then USDA branded foods) as <see cref="IBarcodeOnlineSource"/>s. Needs
+    /// API's barcode steps (Open Food Facts, then USDA branded foods) as <see cref="IBarcodeOnlineSource"/>s, and its
+    /// label reading as <see cref="ILabelReader"/>. Needs
     /// what <see cref="AddLocalDatabase"/> needs from the host (<see cref="ISupabaseSession"/>,
     /// <see cref="IDatabaseOwnerStore"/>) plus the <see cref="ApiEndpoint"/>.
     /// </summary>
@@ -106,6 +113,13 @@ public static class LocalDbServices
         });
         services.AddSingleton<IBarcodeOnlineSource>(provider => ApiBarcodeSource.OpenFoodFacts(provider.GetRequiredService<ApiClient>()));
         services.AddSingleton<IBarcodeOnlineSource>(provider => ApiBarcodeSource.UsdaBranded(provider.GetRequiredService<ApiClient>()));
+        // Its own client, for the longer timeout an AI call needs.
+        services.AddSingleton<ILabelReader>(provider =>
+        {
+            var endpoint = provider.GetRequiredService<ApiEndpoint>();
+            var http = new HttpClient { BaseAddress = ApiClient.BaseAddress(endpoint.BaseUrl), Timeout = AiRequestTimeout };
+            return new ApiLabelReader(new ApiClient(http, provider.GetRequiredService<ISupabaseSession>(), provider.GetRequiredService<IDatabaseOwnerStore>()));
+        });
         return services;
     }
 }

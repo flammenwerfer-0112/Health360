@@ -32,6 +32,12 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
     /// <summary>Replaces the real database when set.</summary>
     public IUserDatabase? Database { get; init; }
 
+    /// <summary>The SDK's own retries; off unless a test is about them.</summary>
+    public int AnthropicMaxRetries { get; init; }
+
+    /// <summary>Replaces the consent check, which reads the database, when set.</summary>
+    public IAiConsents? Consents { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -40,7 +46,7 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
         builder.UseSetting("Supabase:JwtSecret", JwtSecret ?? "");
         builder.UseSetting("ConnectionStrings:Database", ConnectionString);
         builder.UseSetting("Anthropic:ApiKey", AnthropicApiKey ?? "");
-        builder.UseSetting("Anthropic:MaxRetries", "0");
+        builder.UseSetting("Anthropic:MaxRetries", AnthropicMaxRetries.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("Anthropic:RequestsPerUserPerHour", AiRequestsPerUserPerHour.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
 
@@ -51,6 +57,11 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
             if (Database is not null)
             {
                 services.Replace(ServiceDescriptor.Singleton(Database));
+            }
+
+            if (Consents is not null)
+            {
+                services.Replace(ServiceDescriptor.Singleton(Consents));
             }
         });
     }

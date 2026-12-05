@@ -830,3 +830,93 @@ button.compact {
 .sets-scroll {
     overflow-x: auto;
 }
+
+/* Label scan: framing guide, photo check, values to confirm (Food tab). */
+.label-scan {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+}
+
+.label-guide,
+.label-preview,
+.label-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+}
+
+.label-guide ul {
+    margin: 0;
+    padding-left: var(--space-xl);
+}
+
+.label-frame {
+    width: 120px;
+    height: 160px;
+}
+
+.label-frame .frame-device {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 2;
+}
+
+.label-frame .frame-corners {
+    fill: none;
+    stroke: var(--primary);
+    stroke-width: 3;
+    stroke-linecap: round;
+}
+
+.label-frame .frame-label {
+    fill: var(--background);
+    stroke: var(--text);
+    stroke-width: 1.5;
+}
+
+.label-frame .frame-rule,
+.label-frame .frame-text {
+    stroke: var(--muted);
+    stroke-width: 2;
+}
+
+.label-frame .frame-rule {
+    stroke: var(--text);
+    stroke-width: 3;
+}
+
+.label-preview img {
+    max-width: 100%;
+    max-height: 60vh;
+    object-fit: contain;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.label-values {
+    border-collapse: collapse;
+}
+
+.label-values caption {
+    text-align: left;
+}
+
+.label-values th,
+.label-values td {
+    text-align: left;
+    padding: var(--space-xs) var(--space-sm);
+    border-bottom: 1px solid var(--border);
+}
+
+/* A value the label checks found suspect: marked by its border and a text cue, not colour alone. */
+.suspect,
+input.suspect {
+    border: 2px solid var(--danger);
+}
+
+td.suspect,
+p.suspect {
+    color: var(--danger);
+    font-weight: 600;
+}

@@ -11,8 +11,18 @@ using Microsoft.Extensions.Options;
 
 namespace Health360.Server.Ai;
 
-/// <summary>What the model is asked. <see cref="Effort"/> is the only depth control on Opus 5.5.</summary>
-public sealed record ClaudeRequest(string System, string Prompt, Effort Effort);
+/// <summary>
+/// What the model is asked. <see cref="Effort"/> is the only depth control on Opus 5.5. <see cref="Jpegs"/> are sent
+/// ahead of the prompt, in order; the caller strips their metadata first. <see cref="StillAllowed"/>, when set, is
+/// asked again before the repair round sends the request a second time: false ends the call as
+/// <see cref="ClaudeOutcome.Withdrawn"/>, with nothing more sent. Such a request is also never retried by the SDK.
+/// </summary>
+public sealed record ClaudeRequest(string System, string Prompt, Effort Effort)
+{
+    public IReadOnlyList<byte[]> Jpegs { get; init; } = [];
+
+    public Func<CancellationToken, Task<bool>>? StillAllowed { get; init; }
+}
 
 public enum ClaudeOutcome
 {
@@ -24,6 +34,8 @@ public enum ClaudeOutcome
     Invalid,
     RateLimited,
     UpstreamError,
+    /// <summary>The request's <see cref="ClaudeRequest.StillAllowed"/> said no before the repair round.</summary>
+    Withdrawn,
 }
 
 public sealed record ClaudeResult<T>(ClaudeOutcome Outcome, T? Value, string? Model, AiUsage Usage, IReadOnlyList<OutputError> Errors)
@@ -50,7 +62,11 @@ public sealed partial class StructuredClaude(
 
     private const int MaxTokens = 16000;
 
-    private readonly Lazy<AnthropicClient?> _client = new(() => CreateClient(options.Value, httpFactory));
+    private readonly Lazy<AnthropicClient?> _client = new(() => CreateClient(options.Value, httpFactory, options.Value.MaxRetries));
+
+    // For a request with a permission to recheck: the SDK resends a request it retries without asking anyone, so
+    // these make one attempt per call, and a transfer that failed is tried again only by a new, checked request.
+    private readonly Lazy<AnthropicClient?> _checkedClient = new(() => CreateClient(options.Value, httpFactory, 0));
 
     public async Task<ClaudeResult<T>> GenerateAsync<T>(
         ClaudeRequest request,
@@ -64,7 +80,7 @@ public sealed partial class StructuredClaude(
         ArgumentNullException.ThrowIfNull(validator);
 
         var usage = new AiUsage(0, 0);
-        if (_client.Value is not { } client)
+        if ((request.StillAllowed is null ? _client : _checkedClient).Value is not { } client)
         {
             return Fail<T>(ClaudeOutcome.NotConfigured, null, usage);
         }
@@ -77,6 +93,13 @@ public sealed partial class StructuredClaude(
         string? model = null;
         for (var attempt = 1; attempt <= 2; attempt++)
         {
+            // The repair is a new transfer of everything in the request, so it needs the same permission again.
+            if (attempt > 1 && request.StillAllowed is { } stillAllowed
+                && !await stillAllowed(cancellationToken).ConfigureAwait(false))
+            {
+                return Fail<T>(ClaudeOutcome.Withdrawn, model, usage);
+            }
+
             BetaMessage response;
             try
             {
@@ -86,7 +109,7 @@ public sealed partial class StructuredClaude(
                         Model = options.Value.Model,
                         MaxTokens = MaxTokens,
                         System = request.System,
-                        Messages = [new BetaUserMessageParam { Content = prompt }],
+                        Messages = [new BetaUserMessageParam { Content = Content(request.Jpegs, prompt) }],
                         OutputConfig = new BetaOutputConfig
                         {
                             Effort = request.Effort,
@@ -168,6 +191,25 @@ public sealed partial class StructuredClaude(
             : (null, [.. validation.Errors.Select(e => new OutputError(e.PropertyName, e.ErrorCode, $"{e.PropertyName}: {e.ErrorMessage}"))]);
     }
 
+    // Text alone stays a plain string, as before; images go first, then the text that refers to them.
+    private static BetaMessageContentParam Content(IReadOnlyList<byte[]> jpegs, string prompt)
+    {
+        if (jpegs.Count == 0)
+        {
+            return prompt;
+        }
+
+        List<BetaContentBlockParam> blocks =
+        [
+            .. jpegs.Select(jpeg => (BetaContentBlockParam)new BetaImageBlockParam
+            {
+                Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(jpeg), MediaType = MediaType.ImageJpeg },
+            }),
+            new BetaTextBlockParam { Text = prompt },
+        ];
+        return blocks;
+    }
+
     private static string RepairPrompt(string prompt, string previous, IReadOnlyList<OutputError> errors)
     {
         var builder = new StringBuilder(prompt)
@@ -185,13 +227,13 @@ public sealed partial class StructuredClaude(
     private static ClaudeResult<T> Fail<T>(ClaudeOutcome outcome, string? model, AiUsage usage, IReadOnlyList<OutputError>? errors = null)
         where T : class => new(outcome, null, model, usage, errors ?? []);
 
-    private static AnthropicClient? CreateClient(AnthropicOptions options, IHttpClientFactory httpFactory) =>
+    private static AnthropicClient? CreateClient(AnthropicOptions options, IHttpClientFactory httpFactory, int maxRetries) =>
         options.IsConfigured
             ? new AnthropicClient
             {
                 ApiKey = options.ApiKey,
                 HttpClient = httpFactory.CreateClient(HttpClientName),
-                MaxRetries = options.MaxRetries,
+                MaxRetries = maxRetries,
                 Timeout = options.Timeout,
             }
             : null;

@@ -8,14 +8,17 @@ namespace Health360.Contracts.Ai;
 
 /// <summary>
 /// How Claude's structured output is read: every constructor parameter is required, non-nullable
-/// properties reject null, and unknown properties are an error, so the model can't drop or add a field.
+/// properties reject null, and unknown properties are an error, so the model can't drop or add a field. Numbers must be
+/// JSON numbers: the web defaults would also read them from strings, which would put strings in the schema too.
 /// </summary>
 [JsonSourceGenerationOptions(
     JsonSerializerDefaults.Web,
+    NumberHandling = JsonNumberHandling.Strict,
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(AiHelloOutput))]
+[JsonSerializable(typeof(LabelOcrOutput))]
 public sealed partial class AiJsonContext : JsonSerializerContext;
 
 /// <summary>JSON schemas for structured output, generated from the same types the output is parsed into.</summary>
