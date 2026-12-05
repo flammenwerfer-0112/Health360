@@ -32,6 +32,9 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
     /// <summary>Replaces the real database when set.</summary>
     public IUserDatabase? Database { get; init; }
 
+    /// <summary>Replaces the consent check, which reads the database, when set.</summary>
+    public IAiConsents? Consents { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -51,6 +54,11 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
             if (Database is not null)
             {
                 services.Replace(ServiceDescriptor.Singleton(Database));
+            }
+
+            if (Consents is not null)
+            {
+                services.Replace(ServiceDescriptor.Singleton(Consents));
             }
         });
     }

@@ -11,8 +11,14 @@ using Microsoft.Extensions.Options;
 
 namespace Health360.Server.Ai;
 
-/// <summary>What the model is asked. <see cref="Effort"/> is the only depth control on Opus 5.5.</summary>
-public sealed record ClaudeRequest(string System, string Prompt, Effort Effort);
+/// <summary>
+/// What the model is asked. <see cref="Effort"/> is the only depth control on Opus 5.5. <see cref="Jpegs"/> are sent
+/// ahead of the prompt, in order; the caller strips their metadata first.
+/// </summary>
+public sealed record ClaudeRequest(string System, string Prompt, Effort Effort)
+{
+    public IReadOnlyList<byte[]> Jpegs { get; init; } = [];
+}
 
 public enum ClaudeOutcome
 {
@@ -86,7 +92,7 @@ public sealed partial class StructuredClaude(
                         Model = options.Value.Model,
                         MaxTokens = MaxTokens,
                         System = request.System,
-                        Messages = [new BetaUserMessageParam { Content = prompt }],
+                        Messages = [new BetaUserMessageParam { Content = Content(request.Jpegs, prompt) }],
                         OutputConfig = new BetaOutputConfig
                         {
                             Effort = request.Effort,
@@ -166,6 +172,25 @@ public sealed partial class StructuredClaude(
         return validation.IsValid
             ? (value, [])
             : (null, [.. validation.Errors.Select(e => new OutputError(e.PropertyName, e.ErrorCode, $"{e.PropertyName}: {e.ErrorMessage}"))]);
+    }
+
+    // Text alone stays a plain string, as before; images go first, then the text that refers to them.
+    private static BetaMessageContentParam Content(IReadOnlyList<byte[]> jpegs, string prompt)
+    {
+        if (jpegs.Count == 0)
+        {
+            return prompt;
+        }
+
+        List<BetaContentBlockParam> blocks =
+        [
+            .. jpegs.Select(jpeg => (BetaContentBlockParam)new BetaImageBlockParam
+            {
+                Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(jpeg), MediaType = MediaType.ImageJpeg },
+            }),
+            new BetaTextBlockParam { Text = prompt },
+        ];
+        return blocks;
     }
 
     private static string RepairPrompt(string prompt, string previous, IReadOnlyList<OutputError> errors)
