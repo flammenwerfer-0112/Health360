@@ -250,6 +250,20 @@ public sealed class AiLabelOcrTests
     }
 
     [Fact]
+    public async Task A_photo_is_never_resent_by_the_SDKs_own_retries()
+    {
+        // The SDK would retry a 500 without the consent being checked again; a photo request makes one attempt.
+        await using var factory = new ServerFactory { Consents = new FakeAiConsents(), AnthropicMaxRetries = 2 };
+        factory.Anthropic.Status(HttpStatusCode.InternalServerError, "api_error").ReplyJson(Cereal());
+        using var client = factory.CreateClient(TestTokens.User(UserA));
+
+        using var response = await client.PostAsJsonAsync("/ai/label-ocr", Photo(), Ct);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Single(factory.Anthropic.Requests);
+    }
+
+    [Fact]
     public async Task A_consent_withdrawn_before_the_repair_stops_the_photo_being_sent_again()
     {
         var consents = new FakeAiConsents();

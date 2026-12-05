@@ -15,7 +15,7 @@ namespace Health360.Server.Ai;
 /// What the model is asked. <see cref="Effort"/> is the only depth control on Opus 5.5. <see cref="Jpegs"/> are sent
 /// ahead of the prompt, in order; the caller strips their metadata first. <see cref="StillAllowed"/>, when set, is
 /// asked again before the repair round sends the request a second time: false ends the call as
-/// <see cref="ClaudeOutcome.Withdrawn"/>, with nothing more sent.
+/// <see cref="ClaudeOutcome.Withdrawn"/>, with nothing more sent. Such a request is also never retried by the SDK.
 /// </summary>
 public sealed record ClaudeRequest(string System, string Prompt, Effort Effort)
 {
@@ -62,7 +62,11 @@ public sealed partial class StructuredClaude(
 
     private const int MaxTokens = 16000;
 
-    private readonly Lazy<AnthropicClient?> _client = new(() => CreateClient(options.Value, httpFactory));
+    private readonly Lazy<AnthropicClient?> _client = new(() => CreateClient(options.Value, httpFactory, options.Value.MaxRetries));
+
+    // For a request with a permission to recheck: the SDK resends a request it retries without asking anyone, so
+    // these make one attempt per call, and a transfer that failed is tried again only by a new, checked request.
+    private readonly Lazy<AnthropicClient?> _checkedClient = new(() => CreateClient(options.Value, httpFactory, 0));
 
     public async Task<ClaudeResult<T>> GenerateAsync<T>(
         ClaudeRequest request,
@@ -76,7 +80,7 @@ public sealed partial class StructuredClaude(
         ArgumentNullException.ThrowIfNull(validator);
 
         var usage = new AiUsage(0, 0);
-        if (_client.Value is not { } client)
+        if ((request.StillAllowed is null ? _client : _checkedClient).Value is not { } client)
         {
             return Fail<T>(ClaudeOutcome.NotConfigured, null, usage);
         }
@@ -223,13 +227,13 @@ public sealed partial class StructuredClaude(
     private static ClaudeResult<T> Fail<T>(ClaudeOutcome outcome, string? model, AiUsage usage, IReadOnlyList<OutputError>? errors = null)
         where T : class => new(outcome, null, model, usage, errors ?? []);
 
-    private static AnthropicClient? CreateClient(AnthropicOptions options, IHttpClientFactory httpFactory) =>
+    private static AnthropicClient? CreateClient(AnthropicOptions options, IHttpClientFactory httpFactory, int maxRetries) =>
         options.IsConfigured
             ? new AnthropicClient
             {
                 ApiKey = options.ApiKey,
                 HttpClient = httpFactory.CreateClient(HttpClientName),
-                MaxRetries = options.MaxRetries,
+                MaxRetries = maxRetries,
                 Timeout = options.Timeout,
             }
             : null;
