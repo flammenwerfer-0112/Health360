@@ -41,10 +41,11 @@ public static class AiEndpoints
         "only when printed as such.\n" +
         "- perServing is the per-serving (or per-portion) column; per100 the per-100 g or per-100 ml column. Use null " +
         "for a column the label does not have. Ignore % daily value and reference intake columns.\n" +
-        "- basis is \"g\" when the per-100 column is per 100 g or the serving's metric amount is in grams, \"ml\" " +
-        "when they are in millilitres, and null when the label gives neither.\n" +
+        "- per100Unit is \"g\" when the per-100 column is per 100 g and \"ml\" when it is per 100 ml; null when " +
+        "there is no per-100 column.\n" +
         "- servingSizeText is the serving size exactly as printed, household measure included (such as \"2/3 cup " +
-        "(55g)\"); servingSize is its metric amount in basis units (55 there), or null if no metric amount is printed.\n" +
+        "(55g)\"); servingSize is its metric amount (55 there) and servingSizeUnit its unit, \"g\" or \"ml\", as " +
+        "printed, even when it differs from per100Unit. Both are null if no metric amount is printed.\n" +
         "- productName only when the photo shows the product's name; allergens only those the label itself declares " +
         "(a \"Contains\" statement or emphasised allergens in the ingredients), as printed. Never infer allergens.\n" +
         "- If the photo shows no nutrition label that can be read, set readable to false and leave every other field " +
@@ -66,8 +67,8 @@ public static class AiEndpoints
     }
 
     /// <summary>
-    /// Reads a label photo. The photo is stripped of metadata again here, whatever the device did, and goes to Claude
-    /// only with the user's <c>photo_ai</c> consent. Claude proposes the values; the label checks, in Domain, say
+    /// Reads a label photo. The photo must arrive already stripped of metadata, and goes to Claude only with the
+    /// user's <c>photo_ai</c> consent. Claude proposes the values; the label checks, in Domain, say
     /// which look misread. Nothing is stored: the device saves the food once the user has confirmed it.
     /// </summary>
     private static async Task<IResult> LabelOcrAsync(
@@ -83,14 +84,15 @@ public static class AiEndpoints
             return Results.ValidationProblem(validation.ToDictionary());
         }
 
-        // Fails closed: anything that isn't a well-formed JPEG is refused, not passed on. A photo whose pixels aren't
-        // stored upright would reach Claude on its side once its orientation tag is gone, so it is refused too; the
-        // device turns photos upright before sending them.
-        if (!JpegMetadata.TryStrip(LabelOcrRequestValidator.Decode(request.Image), out var jpeg) || !jpeg!.IsUpright)
+        // Fails closed: the device turns the photo upright and strips it, so anything but a well-formed JPEG with no
+        // metadata left is refused, not passed on. Nothing then reaches Claude that a strip would have removed, and
+        // there is no orientation tag, readable or not, that the pixels depend on.
+        var jpeg = LabelOcrRequestValidator.Decode(request.Image);
+        if (jpeg is null || !JpegMetadata.IsStripped(jpeg))
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["image"] = ["The photo must be an upright JPEG."],
+                ["image"] = ["The photo must be a JPEG turned upright and stripped of its metadata."],
             });
         }
 
@@ -100,7 +102,7 @@ public static class AiEndpoints
         }
 
         var result = await claude.GenerateAsync(
-            new ClaudeRequest(LabelSystem, LabelPrompt, Effort.Low) { Jpegs = [jpeg.Jpeg] },
+            new ClaudeRequest(LabelSystem, LabelPrompt, Effort.Low) { Jpegs = [jpeg] },
             AiJsonContext.Default.LabelOcrOutput,
             LabelOutputValidator,
             cancellationToken).ConfigureAwait(false);

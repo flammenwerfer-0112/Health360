@@ -24,11 +24,12 @@ public sealed class AiLabelOcrTests
     {
         readable = true,
         productName = "Oat Crunch",
-        basis = "g",
         servingSizeText = "3/4 cup (30g)",
         servingSize = 30,
+        servingSizeUnit = "g",
         perServing = Values(servingKcal, protein: 3, carbohydrate: 24, fat: 1.5, fiber: 3),
         per100 = Values(400, protein: 10, carbohydrate: 80, fat: 5, fiber: 10),
+        per100Unit = "g",
         allergens = new[] { "Wheat", "Milk" },
     };
 
@@ -49,15 +50,16 @@ public sealed class AiLabelOcrTests
     {
         readable = false,
         productName = (string?)null,
-        basis = (string?)null,
         servingSizeText = (string?)null,
         servingSize = (double?)null,
+        servingSizeUnit = (string?)null,
         perServing = (object?)null,
         per100 = (object?)null,
+        per100Unit = (string?)null,
         allergens = Array.Empty<string>(),
     };
 
-    private static object Photo(byte[]? jpeg = null) => new { image = Convert.ToBase64String(jpeg ?? Jpegs.WithGps()) };
+    private static object Photo(byte[]? jpeg = null) => new { image = Convert.ToBase64String(jpeg ?? Jpegs.Plain()) };
 
     [Fact]
     public async Task Returns_the_reading_with_no_issues_when_the_label_adds_up()
@@ -121,13 +123,13 @@ public sealed class AiLabelOcrTests
     }
 
     [Fact]
-    public async Task Sends_the_stripped_photo_then_the_prompt_with_the_schema_from_Contracts()
+    public async Task Sends_the_photo_then_the_prompt_with_the_schema_from_Contracts()
     {
         await using var factory = new ServerFactory { Consents = new FakeAiConsents() };
         factory.Anthropic.ReplyJson(Cereal());
         using var client = factory.CreateClient(TestTokens.User(UserA));
 
-        using var response = await client.PostAsJsonAsync("/ai/label-ocr", Photo(Jpegs.WithGps()), Ct);
+        using var response = await client.PostAsJsonAsync("/ai/label-ocr", Photo(Jpegs.Plain()), Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var request = Assert.Single(factory.Anthropic.Requests);
@@ -150,11 +152,10 @@ public sealed class AiLabelOcrTests
         Assert.Equal("image/jpeg", (string?)content[0]!["source"]!["media_type"]);
         Assert.Equal("text", (string?)content[1]!["type"]);
 
-        // What reaches Claude is the photo with its metadata gone.
+        // What reaches Claude is the photo as the device sent it, with no metadata.
         var sent = Convert.FromBase64String((string)content[0]!["source"]!["data"]!);
+        Assert.Equal(Jpegs.Plain(), sent);
         Assert.True(JpegMetadata.IsStripped(sent));
-        Assert.Equal(JpegMetadata.TryStrip(Jpegs.WithGps(), out var stripped) ? stripped!.Jpeg : null, sent);
-        Assert.DoesNotContain(Jpegs.GpsText, request.Body.ToJsonString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -179,14 +180,33 @@ public sealed class AiLabelOcrTests
         Convert.ToBase64String("GIF89a"u8.ToArray()),
         // A JPEG with its end cut off.
         Convert.ToBase64String(Jpegs.Plain()[..^2]),
-        // Stored on its side: once its orientation tag is stripped, Claude would see it rotated.
+        // Metadata the device should have stripped: GPS, and an orientation the pixels depend on.
+        Convert.ToBase64String(Jpegs.WithGps()),
         Convert.ToBase64String(Jpegs.WithGps(orientation: 6)),
-        new string('A', ((LabelOcrRequestValidator.MaxImageBytes + 2) / 3 * 4) + 4),
+        // An orientation tag too short to read is metadata all the same.
+        Convert.ToBase64String(Jpegs.WithBrokenExif()),
+        // The Messages API measures its 5 MB limit on the base64 text, so this is a character over it.
+        Base64Over(LabelOcrRequestValidator.MaxImageBase64Chars),
     };
+
+    // A stripped JPEG padded inside its entropy-coded data, so its base64 is just over (or at) the limit.
+    private static string Base64Over(int chars)
+    {
+        var bytes = (chars / 4 * 3) + 3;
+        var plain = Jpegs.Plain();
+        return Convert.ToBase64String([.. plain[..^2], .. new byte[bytes - plain.Length], 0xFF, 0xD9]);
+    }
+
+    [Fact]
+    public void The_size_limit_is_on_the_base64_text()
+    {
+        Assert.Equal(5 * 1024 * 1024, LabelOcrRequestValidator.MaxImageBase64Chars);
+        Assert.True(Base64Over(LabelOcrRequestValidator.MaxImageBase64Chars).Length > LabelOcrRequestValidator.MaxImageBase64Chars);
+    }
 
     [Theory]
     [MemberData(nameof(BadPhotos))]
-    public async Task Refuses_anything_but_an_upright_JPEG_before_any_call(string image)
+    public async Task Refuses_anything_but_a_stripped_JPEG_before_any_call(string image)
     {
         var consents = new FakeAiConsents();
         await using var factory = new ServerFactory { Consents = consents };
@@ -203,18 +223,19 @@ public sealed class AiLabelOcrTests
     public async Task Repairs_an_invalid_reading_once_and_sends_the_photo_again()
     {
         await using var factory = new ServerFactory { Consents = new FakeAiConsents() };
-        var missingBasis = new
+        var missingUnit = new
         {
             readable = true,
             productName = (string?)null,
-            basis = (string?)null,
             servingSizeText = "1 cup",
             servingSize = 240,
+            servingSizeUnit = (string?)null,
             perServing = Values(100, 1, 20, 1, 0),
             per100 = (object?)null,
+            per100Unit = (string?)null,
             allergens = Array.Empty<string>(),
         };
-        factory.Anthropic.ReplyJson(missingBasis).ReplyJson(Cereal());
+        factory.Anthropic.ReplyJson(missingUnit).ReplyJson(Cereal());
         using var client = factory.CreateClient(TestTokens.User(UserA));
 
         using var response = await client.PostAsJsonAsync("/ai/label-ocr", Photo(), Ct);
@@ -225,7 +246,7 @@ public sealed class AiLabelOcrTests
         var repair = Assert.Single(requests[1].Body["messages"]!.AsArray())!["content"]!.AsArray();
         Assert.Equal("image", (string?)repair[0]!["type"]);
         Assert.Equal((string?)requests[0].Body["messages"]![0]!["content"]![0]!["source"]!["data"], (string?)repair[0]!["source"]!["data"]);
-        Assert.Contains("'Basis' must say whether", (string?)repair[1]!["text"], StringComparison.Ordinal);
+        Assert.Contains("'Serving Size Unit' must say whether", (string?)repair[1]!["text"], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -237,11 +258,12 @@ public sealed class AiLabelOcrTests
         {
             readable = false,
             productName = Secret,
-            basis = (string?)null,
             servingSizeText = (string?)null,
             servingSize = (double?)null,
+            servingSizeUnit = (string?)null,
             perServing = (object?)null,
             per100 = (object?)null,
+            per100Unit = (string?)null,
             allergens = Array.Empty<string>(),
         };
         factory.Anthropic.ReplyJson(invalid).ReplyJson(invalid);

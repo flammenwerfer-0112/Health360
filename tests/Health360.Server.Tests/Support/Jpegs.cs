@@ -13,6 +13,9 @@ public static class Jpegs
 
     public static byte[] WithGps(int orientation = 1) => Build(Exif(orientation));
 
+    /// <summary>EXIF whose TIFF header is cut short, so no orientation can be read from it.</summary>
+    public static byte[] WithBrokenExif() => Build(Segment(0xE1, [.. "Exif\0\0II"u8, 42]));
+
     private static byte[] Segment(byte marker, byte[] payload) =>
         [0xFF, marker, (byte)((payload.Length + 2) >> 8), (byte)(payload.Length + 2), .. payload];
 

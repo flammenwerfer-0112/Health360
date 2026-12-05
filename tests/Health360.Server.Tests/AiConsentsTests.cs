@@ -57,9 +57,26 @@ public sealed class AiConsentsTests(DatabaseFixture db) : IClassFixture<Database
         await RecordAsync(db.A!.ProfileId, "photo_ai", granted: false, now.AddMinutes(-5));
         Assert.False(await Consents.HasPhotoAiAsync(As(db.A!), Ct));
 
-        // Recorded later, but decided earlier: the withdrawal still stands.
+        // Recorded later, but decided before the withdrawal: the clocks disagree, so it fails closed.
         await RecordAsync(db.A!.ProfileId, "photo_ai", granted: true, now.AddMinutes(-7));
         Assert.False(await Consents.HasPhotoAiAsync(As(db.A!), Ct));
+    }
+
+    [Fact]
+    public async Task A_withdrawal_from_a_slow_clock_still_withdraws()
+    {
+        await DeleteConsentsAsync();
+        var now = DateTimeOffset.UtcNow;
+        await RecordAsync(db.A!.ProfileId, "photo_ai", granted: true, now);
+        Assert.True(await Consents.HasPhotoAiAsync(As(db.A!), Ct));
+
+        // Withdrawn on a device whose clock is an hour behind: it arrives later but claims an earlier decision.
+        await RecordAsync(db.A!.ProfileId, "photo_ai", granted: false, now.AddHours(-1));
+        Assert.False(await Consents.HasPhotoAiAsync(As(db.A!), Ct));
+
+        // Granted again, by both clocks: in force again.
+        await RecordAsync(db.A!.ProfileId, "photo_ai", granted: true, now.AddMinutes(1));
+        Assert.True(await Consents.HasPhotoAiAsync(As(db.A!), Ct));
     }
 
     [Fact]
