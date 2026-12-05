@@ -250,6 +250,36 @@ public sealed class AiLabelOcrTests
     }
 
     [Fact]
+    public async Task A_consent_withdrawn_before_the_repair_stops_the_photo_being_sent_again()
+    {
+        var consents = new FakeAiConsents();
+        consents.Next.Enqueue(true);
+        consents.Next.Enqueue(false);
+        await using var factory = new ServerFactory { Consents = consents };
+        var missingUnit = new
+        {
+            readable = true,
+            productName = (string?)null,
+            servingSizeText = "1 cup",
+            servingSize = 240,
+            servingSizeUnit = (string?)null,
+            perServing = Values(100, 1, 20, 1, 0),
+            per100 = (object?)null,
+            per100Unit = (string?)null,
+            allergens = Array.Empty<string>(),
+        };
+        factory.Anthropic.ReplyJson(missingUnit).ReplyJson(Cereal());
+        using var client = factory.CreateClient(TestTokens.User(UserA));
+
+        using var response = await client.PostAsJsonAsync("/ai/label-ocr", Photo(), Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("consent_required", (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))!["error"]!.GetValue<string>());
+        Assert.Single(factory.Anthropic.Requests);
+        Assert.Equal(2, consents.Asked.Count);
+    }
+
+    [Fact]
     public async Task Never_logs_what_was_read()
     {
         const string Secret = "Secret Brand Granola";

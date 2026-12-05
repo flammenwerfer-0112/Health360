@@ -13,11 +13,15 @@ namespace Health360.Server.Ai;
 
 /// <summary>
 /// What the model is asked. <see cref="Effort"/> is the only depth control on Opus 5.5. <see cref="Jpegs"/> are sent
-/// ahead of the prompt, in order; the caller strips their metadata first.
+/// ahead of the prompt, in order; the caller strips their metadata first. <see cref="StillAllowed"/>, when set, is
+/// asked again before the repair round sends the request a second time: false ends the call as
+/// <see cref="ClaudeOutcome.Withdrawn"/>, with nothing more sent.
 /// </summary>
 public sealed record ClaudeRequest(string System, string Prompt, Effort Effort)
 {
     public IReadOnlyList<byte[]> Jpegs { get; init; } = [];
+
+    public Func<CancellationToken, Task<bool>>? StillAllowed { get; init; }
 }
 
 public enum ClaudeOutcome
@@ -30,6 +34,8 @@ public enum ClaudeOutcome
     Invalid,
     RateLimited,
     UpstreamError,
+    /// <summary>The request's <see cref="ClaudeRequest.StillAllowed"/> said no before the repair round.</summary>
+    Withdrawn,
 }
 
 public sealed record ClaudeResult<T>(ClaudeOutcome Outcome, T? Value, string? Model, AiUsage Usage, IReadOnlyList<OutputError> Errors)
@@ -83,6 +89,13 @@ public sealed partial class StructuredClaude(
         string? model = null;
         for (var attempt = 1; attempt <= 2; attempt++)
         {
+            // The repair is a new transfer of everything in the request, so it needs the same permission again.
+            if (attempt > 1 && request.StillAllowed is { } stillAllowed
+                && !await stillAllowed(cancellationToken).ConfigureAwait(false))
+            {
+                return Fail<T>(ClaudeOutcome.Withdrawn, model, usage);
+            }
+
             BetaMessage response;
             try
             {

@@ -102,7 +102,12 @@ public static class AiEndpoints
         }
 
         var result = await claude.GenerateAsync(
-            new ClaudeRequest(LabelSystem, LabelPrompt, Effort.Low) { Jpegs = [jpeg] },
+            new ClaudeRequest(LabelSystem, LabelPrompt, Effort.Low)
+            {
+                Jpegs = [jpeg],
+                // A withdrawal that lands while the first answer is checked stops the photo being sent again.
+                StillAllowed = ct => consents.HasPhotoAiAsync(user, ct),
+            },
             AiJsonContext.Default.LabelOcrOutput,
             LabelOutputValidator,
             cancellationToken).ConfigureAwait(false);
@@ -146,6 +151,7 @@ public static class AiEndpoints
             ClaudeOutcome.Truncated => Error("truncated", StatusCodes.Status502BadGateway),
             ClaudeOutcome.Invalid => Error("invalid_output", StatusCodes.Status502BadGateway),
             ClaudeOutcome.RateLimited => Error("rate_limited", StatusCodes.Status429TooManyRequests),
+            ClaudeOutcome.Withdrawn => Error("consent_required", StatusCodes.Status403Forbidden),
             _ => Error("upstream_error", StatusCodes.Status502BadGateway),
         };
 

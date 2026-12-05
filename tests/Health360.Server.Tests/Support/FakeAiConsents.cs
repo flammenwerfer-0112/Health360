@@ -9,11 +9,14 @@ public sealed class FakeAiConsents : IAiConsents
 {
     public bool PhotoAi { get; set; } = true;
 
+    /// <summary>Answers given in order before <see cref="PhotoAi"/> is used.</summary>
+    public ConcurrentQueue<bool> Next { get; } = new();
+
     public ConcurrentQueue<Guid> Asked { get; } = new();
 
     public Task<bool> HasPhotoAiAsync(SignedInUser user, CancellationToken cancellationToken)
     {
         Asked.Enqueue(user.UserId);
-        return Task.FromResult(PhotoAi);
+        return Task.FromResult(Next.TryDequeue(out var answer) ? answer : PhotoAi);
     }
 }
