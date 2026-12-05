@@ -23,9 +23,17 @@ if ! "$DOTNET_ROOT/dotnet" --list-sdks 2>/dev/null | grep -q "^$SDK_VERSION "; t
   bash /tmp/dotnet-install.sh --version "$SDK_VERSION" --install-dir "$DOTNET_ROOT" --no-path
 fi
 
-# Put the tools on PATH for later shells.
+# Put the tools on PATH for later shells. The line goes at the top of ~/.bashrc: the stock file
+# returns early for non-interactive shells (agent commands), so an appended line would never run.
 PROFILE_LINE='export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$HOME/.dotnet/tools:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1'
-grep -qxF "$PROFILE_LINE" "$HOME/.bashrc" 2>/dev/null || echo "$PROFILE_LINE" >> "$HOME/.bashrc"
+if [ "$(head -n 1 "$HOME/.bashrc" 2>/dev/null)" != "$PROFILE_LINE" ]; then
+  BASHRC_TMP="$(mktemp)"
+  { echo "$PROFILE_LINE"; grep -vxF "$PROFILE_LINE" "$HOME/.bashrc" 2>/dev/null || true; } > "$BASHRC_TMP"
+  cat "$BASHRC_TMP" > "$HOME/.bashrc"
+  rm -f "$BASHRC_TMP"
+fi
+# Shells that read no profile at all still find dotnet on the default PATH.
+if [ -w /usr/local/bin ]; then ln -sf "$DOTNET_ROOT/dotnet" /usr/local/bin/dotnet; fi
 eval "$PROFILE_LINE"
 
 # Dependencies (locked, as in CI).
