@@ -46,7 +46,10 @@ public sealed class LabelScanService(PowerSyncDatabase db, ProfileService profil
     /// </summary>
     public async Task<LabelReadResult> ReadAsync(byte[] jpeg, CancellationToken cancellationToken = default)
     {
-        if (!await HasPhotoAiAsync().ConfigureAwait(false))
+        // The grant must be the signed-in profile's when the photo goes: one that changed during the check isn't.
+        if (profiles.Profile?.Id is not { } profileId
+            || (await Consents.LatestAsync(db, profileId, Consents.PhotoAi).ConfigureAwait(false))?.Granted != 1
+            || profiles.Profile?.Id != profileId)
         {
             return LabelReadResult.Of(LabelReadStatus.ConsentRequired);
         }

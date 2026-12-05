@@ -266,6 +266,28 @@ public sealed class LabelScanTests : AppTestContext
         await ScanAndFillAsync(cut);
         cut.WaitForAssertion(() => Assert.Equal("400", Value(cut, "#new-food-energy")), Wait);
         Assert.Equal("Granola", Value(cut, "#new-food-name"));
+
+        // It stays theirs through any number of labels without a name.
+        await TypeAsync(cut, "#new-food-energy", "1");
+        await ScanAndFillAsync(cut);
+        cut.WaitForAssertion(() => Assert.Equal("400", Value(cut, "#new-food-energy")), Wait);
+        Assert.Equal("Granola", Value(cut, "#new-food-name"));
+    }
+
+    [Fact]
+    public async Task A_serving_printed_to_more_places_than_the_form_shows_is_saved_as_printed()
+    {
+        var precise = Cereal with { ServingSize = 30.125 };
+        var cut = await ReadAsync(new LabelReadResult(LabelReadStatus.Read, precise, []));
+        cut.WaitForAssertion(() => cut.Find("#label-column-per-serving"), Wait);
+        await ChangeAsync(cut, "#label-column-per-serving", "on");
+        await ClickAsync(cut, "#label-fill");
+        cut.WaitForAssertion(() => Assert.Equal(30.13.ToString(System.Globalization.CultureInfo.CurrentCulture), Value(cut, "#new-food-per")), Wait);
+
+        await SubmitAsync(cut, "#save-food");
+        cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        var food = Assert.Single(await FoodLibrary.SearchAsync(App.Database.Db, "Oat", 5));
+        Assert.Equal(120 / 30.125 * 100, food.Energy100!.Value, 9);
     }
 
     private async Task ScanAndFillAsync(IRenderedComponent<Routes> cut)
@@ -319,6 +341,7 @@ public sealed class LabelScanTests : AppTestContext
         App.Labels.Gate = new TaskCompletionSource();
         var (cut, read) = await StartReadAsync(new LabelReadResult(LabelReadStatus.Read, Cereal, []));
         await UntilAsync(() => App.Labels.Photos.Count == 1);
+        Assert.False(cut.Find("#label-discard").HasAttribute("disabled"));
 
         await ClickAsync(cut, "#label-discard");
         await read;

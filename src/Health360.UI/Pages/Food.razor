@@ -387,12 +387,12 @@
     private FoodRow[] barcodeResults = [];
     private string foodEnergy = "", foodProtein = "", foodCarbohydrate = "", foodFat = "";
 
-    // What an online barcode match filled into the new-food form, unrounded. A field still showing the text it was
+    // What an online barcode match or a label reading filled into the new-food form, unrounded. A field still showing the text it was
     // filled with is saved with the match's own value rather than the rounded number shown.
     private sealed record Prefill(
         string EnergyText, EnergyUnit EnergyUnit, double? Kcal,
         string ProteinText, double? Protein, string CarbohydrateText, double? Carbohydrate, string FatText, double? Fat,
-        string Basis, double? Serving, string Gtin);
+        string Basis, double? Serving, string Gtin, string PerText, double? Per);
 
     private Prefill? prefill;
     private bool keepServing = true;
@@ -880,9 +880,11 @@
     private Task SaveFoodAsync() => RunAsync(async () =>
     {
         if (string.IsNullOrEmpty(householdId)) throw new ArgumentException("Choose a household first.");
-        var per = NumberText.Parse(foodPer) ?? throw new ArgumentException("Enter the amount the values are for as a number.");
-        FoodBases.TryParse(foodBasis, out var basis);
         var filled = prefill;
+        // The printed amount, not its rounded text, while the field still shows what was filled in.
+        var per = (filled is not null && foodPer == filled.PerText ? filled.Per : null)
+            ?? NumberText.Parse(foodPer) ?? throw new ArgumentException("Enter the amount the values are for as a number.");
+        FoodBases.TryParse(foodBasis, out var basis);
         // The match's kcal only for a field the app filled and the member left alone (see SyncEnergyUnit).
         var kcal = filled is not null && foodEnergy == filled.EnergyText && appForm.Energy == filled.EnergyText
             && Foods.UnitPrefs.Energy == filled.EnergyUnit
@@ -1082,7 +1084,7 @@
         var unit = Foods.UnitPrefs.Energy;
         var energy = match.Energy is { } kcal ? EnergyText(kcal, unit) : "";
         prefill = new Prefill(energy, unit, match.Energy, Grams(match.Protein), match.Protein,
-            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat, FoodBases.Code(match.Basis), match.ServingSize, match.Gtin);
+            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat, FoodBases.Code(match.Basis), match.ServingSize, match.Gtin, "100", 100);
         keepServing = true;
         foodName = match.Name;
         foodBrand = match.Brand ?? "";
@@ -1252,20 +1254,24 @@
         var energy = unit == EnergyUnit.Kilojoule && fill.Kj is { } printedKj ? FieldText(printedKj, "0.##")
             : unit == EnergyUnit.Kilocalorie && fill.Kcal is { } printedKcal ? FieldText(printedKcal, "0.##")
             : kcal is { } k ? EnergyText(k, unit) : "";
+        var perText = fill.Per is { } per ? FieldText(per, "0.##") : "";
         prefill = new Prefill(energy, unit, kcal, Grams(fill.Protein), fill.Protein, Grams(fill.Carbohydrate), fill.Carbohydrate,
-            Grams(fill.Fat), fill.Fat, fill.Basis, fill.Serving, "");
+            Grams(fill.Fat), fill.Fat, fill.Basis, fill.Serving, "", perText, fill.Per);
         keepServing = true;
         labelFills++;
-        // A name the member typed stays when the label shows none; one the app filled in was for another reading.
-        foodName = fill.Name.Length > 0 ? fill.Name : foodName == appForm.Name ? "" : foodName;
-        foodPer = fill.Per is { } per ? FieldText(per, "0.##") : "";
+        // A name the member typed stays when the label shows none, and stays theirs; one the app filled in was for
+        // another reading.
+        var typedName = fill.Name.Length == 0 && foodName != appForm.Name;
+        var appName = appForm.Name;
+        foodName = fill.Name.Length > 0 ? fill.Name : typedName ? foodName : "";
+        foodPer = perText;
         foodBasis = fill.Basis;
         foodPortion = "";
         foodEnergy = prefill.EnergyText;
         foodProtein = prefill.ProteinText;
         foodCarbohydrate = prefill.CarbohydrateText;
         foodFat = prefill.FatText;
-        appForm = CurrentForm();
+        appForm = CurrentForm() with { Name = typedName ? appName : foodName };
         labelSuspect = fill.Suspect;
 
         static string Grams(double? grams) => grams is { } g ? FieldText(g, "0.##") : "";

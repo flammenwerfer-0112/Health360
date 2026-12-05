@@ -66,7 +66,7 @@
                 <div class="inline">
                     <button type="button" class="primary" id="label-read" disabled="@working" @onclick="ReadAsync">Read label</button>
                     <button type="button" class="secondary" id="label-retake" disabled="@working" @onclick="() => stage = Stage.Guide">Retake</button>
-                    <button type="button" class="secondary" id="label-discard" disabled="@working" @onclick="Reset">Cancel</button>
+                    <button type="button" class="secondary" id="label-discard" @onclick="Reset">Cancel</button>
                 </div>
                 @if (working)
                 {

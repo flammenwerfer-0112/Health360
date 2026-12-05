@@ -64,7 +64,8 @@ public static class Consents
         var id = ExerciseLibrary.NewId(clock);
         await db.WriteTransaction(async tx =>
         {
-            var decided = clock.GetUtcNow();
+            // Stored to the millisecond, so compared at that precision: a decision later by less than that still moves on.
+            var decided = DateTimeOffset.FromUnixTimeMilliseconds(clock.GetUtcNow().ToUnixTimeMilliseconds());
             var last = await tx.GetOptional<LastDecided>(LastDecidedSql, [profileId, kind]).ConfigureAwait(false);
             if (last?.Day is { } day)
             {

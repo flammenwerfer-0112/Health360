@@ -48,6 +48,18 @@ public sealed class ConsentsTests
     }
 
     [Fact]
+    public async Task A_decision_later_by_less_than_a_millisecond_still_counts()
+    {
+        await using var t = await TestDatabase.OpenAsync();
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 5, 9, 0, 0, TimeSpan.Zero));
+        await Consents.RecordAsync(t.Db, Profile, Consents.PhotoAi, "v1", true, clock);
+        await Consents.RecordAsync(t.Db, Profile, Consents.PhotoAi, "v1", false, new FixedClock(clock.GetUtcNow().AddTicks(4_000)));
+
+        var withdrawn = await Consents.LatestAsync(t.Db, Profile, Consents.PhotoAi);
+        Assert.Equal((0L, "2026-12-05T09:00:00.001Z"), (withdrawn!.Granted, withdrawn.DecidedAt));
+    }
+
+    [Fact]
     public async Task Only_the_profiles_own_decision_on_that_kind_counts()
     {
         await using var t = await TestDatabase.OpenAsync();
