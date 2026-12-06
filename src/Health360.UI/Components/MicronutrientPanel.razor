@@ -1,0 +1,238 @@
+@* The vitamins and minerals in the day's log, or the daily average over the seven days ending that day, against the
+   Dietary Reference Intakes for the profile's sex and age (docs/calculations.md, Micronutrient panel). Unknown is not
+   zero: a nutrient no entry listed says so, and a total some entries didn't list is "at least". *@
+@using Health360.Domain.Nutrition
+@using Health360.Domain.Physiology
+@implements IDisposable
+@inject FoodService Foods
+@inject ProfileService Profiles
+@inject ILogger<MicronutrientPanel> Logger
+
+<section class="card" aria-labelledby="micro-title" id="micronutrients">
+    <h2 id="micro-title">Vitamins and minerals</h2>
+    <span class="label" id="micro-period-label">Period</span>
+    <ChoiceGroup Options="Periods" Labels="PeriodLabels" Value="@period" ValueChanged="PeriodChanged" LabelledBy="micro-period-label" />
+    @if (Group is not { } group)
+    {
+        <p class="muted" id="micro-no-group">@NoGroupText</p>
+    }
+    else if (Failed)
+    {
+        <p class="muted" role="alert">@(period == Week ? "These days" : "This day") couldn't be read on this device.</p>
+    }
+    else if (Rows is not { } rows)
+    {
+        <p class="muted" role="status">Loading</p>
+    }
+    else if (rows.Length == 0)
+    {
+        <p class="muted" id="micro-empty">@(period == Week ? "Nothing logged in these seven days yet." : "Nothing logged on this day yet.")</p>
+    }
+    else
+    {
+        var days = rows.Select(r => r.LocalDate).Distinct(StringComparer.Ordinal).Count();
+        var lines = MicronutrientCoverage.Compute(MicronutrientCoverage.DailyAverage(FoodLog.Total(rows), days), group);
+        var above = lines.Where(l => l.Upper == UpperStatus.Above).ToList();
+        var listed = lines.Count(l => l.Amount is not null);
+        var met = lines.Count(l => l.ShareOfRecommended >= 1);
+        if (period == Week)
+        {
+            <p class="muted small" id="micro-days">Daily average of the @days @(days == 1 ? "day" : "days") with entries from @Date.AddDays(-6).ToString("d MMM", System.Globalization.CultureInfo.CurrentCulture) to @Date.ToString("d MMM", System.Globalization.CultureInfo.CurrentCulture).</p>
+        }
+        @if (above.Count > 0)
+        {
+            <ul class="dri-warnings" id="micro-above" aria-label="Above an upper level">
+                @foreach (var line in above)
+                {
+                    <li data-nutrient="@line.Nutrient.Code">@MicronutrientDisplay.Above(line)</li>
+                }
+            </ul>
+        }
+        <p id="micro-summary">@met of @lines.Count at or above the recommended intake; @(lines.Count - listed) not listed by any entry.</p>
+        <details class="chart-table" id="micro-details">
+            <summary>All vitamins and minerals</summary>
+            <table class="dri-table" id="micro-table">
+                <thead><tr><th scope="col">Nutrient</th><th scope="col">@(period == Week ? "Daily average" : "Logged")</th><th scope="col">Reference</th><th scope="col">Share</th></tr></thead>
+                <tbody>
+                    @foreach (var line in lines)
+                    {
+                        <tr data-nutrient="@line.Nutrient.Code" class="@(line.Upper == UpperStatus.Above ? "dri-above" : "")">
+                            <th scope="row">@MicronutrientDisplay.Name(line.Nutrient)</th>
+                            <td>@MicronutrientDisplay.Logged(line)</td>
+                            <td>@MicronutrientDisplay.Recommended(line.Dri)</td>
+                            <td>
+                                <span class="dri-bar" aria-hidden="true"><span style="@($"width: {Width(line)}%")"></span></span>
+                                @MicronutrientDisplay.Share(line)@(line.Upper == UpperStatus.Above ? " · above upper level" : "")
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </details>
+        @if (lines.Any(l => l.IsLowerBound))
+        {
+            <p class="muted small">"At least": some entries don't list that nutrient, so the total counts only those that do.</p>
+        }
+        <p class="muted small" id="micro-notes">
+            Reference values for @MicronutrientDisplay.Group(group): the National Academies' Dietary Reference Intakes.
+            An RDA covers nearly all healthy people; an AI is set where the evidence couldn't support an RDA. Both are goals
+            for usual intake over time, so one day under or over is expected. Pregnancy and breastfeeding change these
+            values, and the app doesn't use those yet. Niacin counts preformed niacin only, as food data lists it, while the
+            RDA also counts niacin made from tryptophan. The upper levels for vitamin A, vitamin E, niacin, folate and
+            magnesium apply to supplements, fortified foods or preformed vitamin A, which a food total can't separate, so
+            they aren't checked. This is a guide, not a diagnosis.
+        </p>
+    }
+</section>
+
+@code {
+    private const string Day = "day", Week = "week";
+    private static readonly IReadOnlyList<string> Periods = [Day, Week];
+    private static readonly Dictionary<string, string> PeriodLabels = new(StringComparer.Ordinal)
+    {
+        [Day] = "This day",
+        [Week] = "7 days",
+    };
+
+    private static readonly Action<ILogger, string, Exception?> LogReadFailed =
+        LoggerMessage.Define<string>(LogLevel.Error, new EventId(1, "MicronutrientRangeReadFailed"), "Reading the week's food log failed ({Error})");
+
+    /// <summary>The day shown, and the last of the seven days.</summary>
+    [Parameter, EditorRequired]
+    public DateOnly Date { get; set; }
+
+    /// <summary>The day's entries, or null while the day is loading or when it couldn't be read.</summary>
+    [Parameter]
+    public FoodLogEntryRow[]? DayEntries { get; set; }
+
+    /// <summary>Whether the day couldn't be read.</summary>
+    [Parameter]
+    public bool DayFailed { get; set; }
+
+    private string period = Day;
+    private FoodLogEntryRow[]? weekRows;
+    private bool weekFailed;
+    private (DateOnly Date, string? Profile)? watching;
+    private CancellationTokenSource? watch;
+    private int generation;
+
+    private FoodLogEntryRow[]? Rows => period == Week ? weekRows : DayEntries;
+
+    private bool Failed => period == Week ? weekFailed : DayFailed;
+
+    /// <summary>The DRI group as of the day shown, or null without a birth date, or without a sex from age 9.</summary>
+    private DriGroup? Group
+    {
+        get
+        {
+            var profile = Profiles.Profile;
+            if (profile is null ||
+                !DateOnly.TryParseExact(profile.BirthDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var birth) ||
+                birth > Date)
+            {
+                return null;
+            }
+
+            Sex? sex = profile.SexForCalcs switch
+            {
+                SexForCalcs.Female => Sex.Female,
+                SexForCalcs.Male => Sex.Male,
+                _ => null,
+            };
+            return DietaryReferenceIntakes.GroupFor(sex, Ages.Years(birth, Date));
+        }
+    }
+
+    private string NoGroupText
+    {
+        get
+        {
+            var profile = Profiles.Profile;
+            if (profile is not null &&
+                DateOnly.TryParseExact(profile.BirthDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var birth) &&
+                birth <= Date && Ages.Years(birth, Date) < 1)
+            {
+                return "Reference intakes for infants under a year aren't covered.";
+            }
+
+            return "Add your birth date and the sex used for calculations in Settings to compare with the reference intakes.";
+        }
+    }
+
+    protected override void OnInitialized() => Profiles.Changed += ProfileChanged;
+
+    protected override void OnParametersSet() => FollowWeek();
+
+    private void ProfileChanged() => _ = InvokeAsync(() =>
+    {
+        FollowWeek();
+        StateHasChanged();
+    });
+
+    private void PeriodChanged(string? value)
+    {
+        period = value ?? Day;
+        FollowWeek();
+    }
+
+    /// <summary>Watches the seven days ending on <see cref="Date"/> while the week is shown; stops otherwise.</summary>
+    private void FollowWeek()
+    {
+        (DateOnly Date, string? Profile)? wanted = period == Week && Foods.ProfileId is { } profile ? (Date, profile) : null;
+        if (wanted == watching) return;
+
+        watch?.Cancel();
+        watch?.Dispose();
+        watch = null;
+        generation++;
+        watching = wanted;
+        weekRows = null;
+        weekFailed = false;
+        if (wanted is not { } range) return;
+
+        var started = generation;
+        watch = new CancellationTokenSource();
+        var token = watch.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var rows in Foods.WatchRange(range.Date.AddDays(-6), range.Date, token))
+                {
+                    await InvokeAsync(() =>
+                    {
+                        if (token.IsCancellationRequested || started != generation) return;
+                        weekRows = rows;
+                        weekFailed = false;
+                        StateHasChanged();
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception e) when (e is not ObjectDisposedException)
+            {
+                LogReadFailed(Logger, e.GetType().Name, null);
+                await InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested || started != generation) return;
+                    weekFailed = true;
+                    StateHasChanged();
+                });
+            }
+        }, CancellationToken.None);
+    }
+
+    private static string Width(NutrientCoverage line) =>
+        (Math.Min(line.ShareOfRecommended ?? 0, 1) * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    public void Dispose()
+    {
+        Profiles.Changed -= ProfileChanged;
+        watch?.Cancel();
+        watch?.Dispose();
+    }
+}

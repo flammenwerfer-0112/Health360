@@ -360,6 +360,29 @@ public static class FoodLog
         return db.GetAll<FoodLogEntryRow>(DaySql, [profileId, Day(date)]);
     }
 
+    private static readonly string RangeSql = DaySql
+        .Replace("local_date = ?", "local_date BETWEEN ? AND ?", StringComparison.Ordinal)
+        .Replace(" ORDER BY ", " ORDER BY local_date, ", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The profile's entries from <paramref name="from"/> to <paramref name="to"/>, both included, by day and then in
+    /// the order they were logged, now and after every change. <c>local_date</c> is <c>yyyy-MM-dd</c>, so text order is
+    /// date order.
+    /// </summary>
+    public static IAsyncEnumerable<FoodLogEntryRow[]> WatchRange(
+        PowerSyncDatabase db, string profileId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return db.Watch<FoodLogEntryRow>(RangeSql, [profileId, Day(from), Day(to)],
+            new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
+    }
+
+    public static Task<FoodLogEntryRow[]> RangeAsync(IPowerSyncDatabase db, string profileId, DateOnly from, DateOnly to)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return db.GetAll<FoodLogEntryRow>(RangeSql, [profileId, Day(from), Day(to)]);
+    }
+
     /// <summary>
     /// The nutrients in <paramref name="quantity"/> of a food: converted to g or ml of its basis
     /// (<see cref="FoodAmount.ToBase(double, Unit, FoodBasis)"/>), or a number of its named portions, then its per-100

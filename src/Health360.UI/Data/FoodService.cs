@@ -25,6 +25,10 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
     public IAsyncEnumerable<FoodLogEntryRow[]> WatchDay(DateOnly date, CancellationToken cancellationToken) =>
         FoodLog.WatchDay(db, RequireProfile(), date, cancellationToken);
 
+    /// <summary>The profile's entries from <paramref name="from"/> to <paramref name="to"/>, both included, now and after every change.</summary>
+    public IAsyncEnumerable<FoodLogEntryRow[]> WatchRange(DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+        FoodLog.WatchRange(db, RequireProfile(), from, to, cancellationToken);
+
     /// <summary>Fires now and whenever the households or their foods change (<see cref="FoodLibrary.WatchChoices"/>).</summary>
     public IAsyncEnumerable<WorkoutLog.ChangeStamp[]> WatchChoices(CancellationToken cancellationToken) =>
         FoodLibrary.WatchChoices(db, RequireProfile(), cancellationToken);

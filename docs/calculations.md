@@ -524,6 +524,48 @@ Both add 7 kcal/g of alcohol and 3 kcal/g of organic acids (Annex XIV) when the 
 
 A property test rounds labels built from exact 4/4/9 energy with the FDA rules, independently written in the test, and checks that none is ever flagged.
 
+## Dietary Reference Intakes (step 1.3)
+
+`Nutrition/DietaryReferenceIntakes` holds the National Academies' (Food and Nutrition Board) Dietary Reference Intakes for the 26 vitamins and minerals in the nutrient catalogue, sodium and potassium included. Tests: `DietaryReferenceIntakesTests`.
+
+**Source.** The summary tables in Appendix J of *Dietary Reference Intakes for Sodium and Potassium* (NASEM, 2019), which gather the values of every DRI report then current: [NCBI Bookshelf NBK545442](https://www.ncbi.nlm.nih.gov/books/NBK545442/), read 2026-12-06. The tables used:
+
+| Table | Values | Underlying reports |
+|---|---|---|
+| [appJ_tab2](https://www.ncbi.nlm.nih.gov/books/NBK545442/table/appJ_tab2/?report=objectonly) | RDAs and AIs, vitamins | 1997, 1998, 2000, 2001, 2011 |
+| [appJ_tab3](https://www.ncbi.nlm.nih.gov/books/NBK545442/table/appJ_tab3/?report=objectonly) | RDAs and AIs, elements | 1997, 2001, 2011, 2019 (sodium and potassium) |
+| [appJ_tab7](https://www.ncbi.nlm.nih.gov/books/NBK545442/table/appJ_tab7/?report=objectonly) | Chronic Disease Risk Reduction Intakes (sodium) | 2019 |
+| [appJ_tab8](https://www.ncbi.nlm.nih.gov/books/NBK545442/table/appJ_tab8/?report=objectonly) | ULs, vitamins | 1997, 1998, 2000, 2001, 2011 |
+| [appJ_tab9](https://www.ncbi.nlm.nih.gov/books/NBK545442/table/appJ_tab9/?report=objectonly) | ULs, elements | 1997, 2001, 2011, 2019 |
+
+The NIH Office of Dietary Supplements' fact sheets reproduce the same tables per nutrient and can be used to cross-check a value.
+
+**Groups.** Children 1–3 and 4–8 years (either sex), then males and females 9–13, 14–18, 19–30, 31–50, 51–70 and over 70 (`DriGroup`). The group comes from `sex_for_calcs` and the age in whole years on the day shown ([Age](#age)); "over 70" starts at 71. There is none under 1 year or, from age 9, without a sex. Infant, pregnancy and lactation values exist in the tables but aren't used: the profile records none of those states, so the panel says pregnancy and breastfeeding aren't accounted for.
+
+**Kinds.** Each recommended value is an RDA or an AI, as the tables mark it (an asterisk for AIs); for ages 1 and up the kind is the same in every group for a nutrient. Upper values are kept with what they apply to (`DriUpperKind`):
+
+- `Ul`: total intake from food, water and supplements. Checked against the log: vitamin C, vitamin D, vitamin B6, choline, calcium, copper, iodine, iron, manganese, molybdenum, phosphorus, selenium, zinc.
+- `UlSupplementalOnly`: vitamin E, niacin and folate (synthetic forms from supplements or fortified foods) and magnesium (a pharmacological agent only, not food or water). Not checked: a food total can't separate those forms.
+- `UlPreformedVitaminAOnly`: the vitamin A UL is for preformed vitamin A; `vitamin_a` is retinol activity equivalents, which include carotenoids, so it isn't checked.
+- `Cdrr`: sodium's Chronic Disease Risk Reduction Intake (2019), which replaced its UL: "reduce intakes if above" 1,200 / 1,500 / 1,800 mg for ages 1–3 / 4–8 / 9–13 and 2,300 mg from 14. Checked.
+- No upper value: vitamin K, thiamin, riboflavin, vitamin B12, pantothenic acid, biotin and potassium (not determined in the tables).
+
+**Units.** Values are stored in each nutrient's fixed unit ([Nutrition amounts and recipes](#nutrition-amounts-and-recipes-step-13)). Where a table's unit differs it is converted by a power of ten: copper's RDAs and ULs in µg are written in mg (890 µg = 0.89 mg), and the choline and phosphorus ULs in g are written in mg. Vitamin D is in µg (1 µg = 40 IU, as cholecalciferol).
+
+**Measures that differ from the food data.** The niacin RDA is in niacin equivalents, which count niacin made from tryptophan, while `niacin` is preformed niacin as USDA reports it, so the share of the RDA understates niacin status; the panel says so. Vitamin K's AI is for total vitamin K and `vitamin_k` is phylloquinone, the main dietary form. Folate (DFE), vitamin A (RAE) and vitamin E (alpha-tocopherol) use the tables' measures.
+
+## Micronutrient panel (step 1.3)
+
+`Nutrition/MicronutrientCoverage` compares a food log total with a group's reference values; the Food tab's "Vitamins and minerals" card (`MicronutrientPanel`) shows it. Tests: `MicronutrientCoverageTests` (Domain), `MicronutrientPanelTests` (UI).
+
+- **Total.** The day: `FoodLog.Total` of its entries. Seven days: the entries from six days before the day shown to that day, summed the same way and divided by the number of those days with at least one entry (`MicronutrientCoverage.DailyAverage`). Days with nothing logged are left out, since an empty day is more likely unlogged than a day without food.
+- **Share.** Amount ÷ recommended intake, from the stored values, never rounded ones. Shown as a whole percentage.
+- **Unknown is not zero.** A nutrient no entry listed is "not listed", with no share and no upper check. A total some entries didn't list is "at least" its known sum, and so is its share ([Nutrition amounts and recipes](#nutrition-amounts-and-recipes-step-13)).
+- **Upper levels.** A total strictly above a checked upper value (`Ul` or `Cdrr`) is flagged, a lower bound included, since the missing values can only add to it. A total at the value is not. A lower-bound total below it isn't flagged, though the real intake may be above.
+- **Wording.** RDAs and AIs are goals for usual intake over time, not daily pass marks, and the ULs are for chronic intake, so the panel says one day under or over is expected and that it is a guide, not a diagnosis.
+
+Golden values (test fixture, a woman of 36, females 31–50): iron 9 + 0.5 mg of an 18 mg RDA is 52.8%, shown as 53%; calcium 500 mg with an entry that didn't list it is "at least 50%" of 1,000 mg; sodium "at least 2,600 mg" is above the 2,300 mg CDRR; magnesium 900 mg isn't checked against its supplement-only UL of 350 mg. Seven days with iron 10, 20 and 6 mg on three days average 12 mg (67%); an entry outside the seven days isn't counted.
+
 ## What the 1.1 exit criterion proves
 
 Step 1.1 proves that entering a lab RMR changes the physiology profile's maintenance estimate at once, and that deleting it falls back to the next value or the estimate. It also proves that a measured max HR replaces the Tanaka estimate, and that the zones derived from max HR follow it (`HeartRateZoneRules.Derive`). Nutrition targets built on this are step 1.3's: `NutritionTargetsTests` (Domain and UI) show formula targets, stored ones included, following a lab RMR being entered and deleted ([Nutrition targets](#nutrition-targets-step-13)).

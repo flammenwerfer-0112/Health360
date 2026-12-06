@@ -67,6 +67,7 @@
         </section>
 
         <TargetsCard Total="@DayTotal" IsToday="@(date == Foods.Today)" />
+        <MicronutrientPanel Date="@date" DayEntries="@(loaded && !readFailed ? entries : null)" DayFailed="@readFailed" />
 
         @foreach (var meal in FoodLog.Meals)
         {
