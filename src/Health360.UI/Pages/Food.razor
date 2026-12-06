@@ -108,13 +108,13 @@
                         </div>
                         <div class="inline">
                             <button type="submit" class="primary" id="save-meal" disabled="@busy">Save meal</button>
-                            <button type="button" class="secondary" @onclick="() => savingMeal = null">Cancel</button>
+                            <button type="button" class="secondary" disabled="@busy" @onclick="() => savingMeal = null">Cancel</button>
                         </div>
                     </form>
                 }
                 else
                 {
-                    <button type="button" class="secondary" id="@($"save-meal-{meal}")" aria-label="@($"Save {MealName(meal).ToLowerInvariant()} as a meal")"
+                    <button type="button" class="secondary" id="@($"save-meal-{meal}")" disabled="@busy" aria-label="@($"Save {MealName(meal).ToLowerInvariant()} as a meal")"
                             @onclick="() => StartSavingMeal(meal)">Save as meal</button>
                 }
             </section>
@@ -1239,6 +1239,8 @@
 
     private void StartSavingMeal(string mealCode)
     {
+        // A save in progress owns the draft until it finishes, so its completion can't close a newer one.
+        if (busy) return;
         error = status = null;
         savingMeal = mealCode;
         savedMealName = MealName(mealCode);
