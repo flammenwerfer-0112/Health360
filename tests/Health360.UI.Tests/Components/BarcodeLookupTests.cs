@@ -413,6 +413,7 @@ public sealed class BarcodeLookupTests : AppTestContext
         await SubmitAsync(cut, "#save-food");
         cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
         Assert.Empty(cut.FindAll("#off-attribution"));
+        Assert.Empty(cut.FindAll("#barcode-note"));
         Assert.Equal(Per100(40.123456), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
     }
 

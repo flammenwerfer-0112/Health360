@@ -428,7 +428,7 @@ Done on the earlier TypeScript stack; status and findings are in [phase0.md](pha
 - Habits with forgiving streaks, push notifications, managed child profiles, challenges and circles.
 - Pantry, Instacart and Kroger, CSV import, ICS feed.
 - RevenueCat and Stripe billing; GDPR and FTC Health Breach Notification Rule review.
-- An attribution screen gathering every data source's notice (the Open Food Facts notice is already shown with its data), Open Food Facts share-alike before a public release (offer the imported rows under the ODbL, or publish the importer that makes them; see step 1.3, Open Food Facts import), SQLCipher local database encryption, and an accessibility audit.
+- An attribution screen gathering every data source's notice (the Open Food Facts notice is already shown with its data), Open Food Facts share-alike before a public release (offer the imported rows under the ODbL, or publish the importer that makes them together with the inputs it was run on, since products dropped from a later export are kept and the importer alone can't recreate them; see step 1.3, Open Food Facts import), SQLCipher local database encryption, and an accessibility audit.
 
 ---
 
