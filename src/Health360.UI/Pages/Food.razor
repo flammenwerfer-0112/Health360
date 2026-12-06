@@ -149,15 +149,15 @@
             @if (barcodeNote is not null)
             {
                 <p class="muted small" id="barcode-note">@barcodeNote</p>
-                @if (ListsOpenFoodFacts)
-                {
-                    @* The attribution Open Food Facts' licence asks for wherever its data is shown (ODbL 1.0, §4.3). *@
-                    <p class="muted small" id="off-attribution">Product data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>.</p>
-                }
                 @if (offeredMatch is not null)
                 {
                     <button type="button" class="secondary" id="fill-from-match" disabled="@busy" @onclick="FillOffered">Replace New food with it</button>
                 }
+            }
+            @if (ListsOpenFoodFacts)
+            {
+                @* The attribution Open Food Facts' licence asks for wherever its data is shown (ODbL 1.0, §4.3). *@
+                <p class="muted small" id="off-attribution">Product data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>.</p>
             }
             @if (Labels.IsAvailable && !choicesFailed && households.Length > 0)
             {
@@ -397,7 +397,7 @@
     private sealed record Prefill(
         string EnergyText, EnergyUnit EnergyUnit, double? Kcal,
         string ProteinText, double? Protein, string CarbohydrateText, double? Carbohydrate, string FatText, double? Fat,
-        string Basis, double? Serving, string Gtin, string PerText, double? Per);
+        string Basis, double? Serving, string Gtin, string PerText, double? Per, BarcodeSource? Source);
 
     private Prefill? prefill;
     private bool keepServing = true;
@@ -1011,8 +1011,12 @@
             (OfferedServing is { } serving ? $" One serving is {FieldText(serving, "0.##")} {foodBasis}." : "");
     }
 
-    /// <summary>The note shows an Open Food Facts product, so its attribution is shown with it.</summary>
-    private bool ListsOpenFoodFacts => barcodeNote?.StartsWith($"{SourceName(BarcodeSource.OpenFoodFacts)} lists this", StringComparison.Ordinal) == true;
+    /// <summary>
+    /// Open Food Facts data is on screen, as an offered match or as values filled in under New food (which stay through
+    /// a later lookup of the same code that finds nothing), so its attribution is shown with it.
+    /// </summary>
+    private bool ListsOpenFoodFacts =>
+        offeredMatch?.Source == BarcodeSource.OpenFoodFacts || prefill?.Source == BarcodeSource.OpenFoodFacts;
 
     private static string Listed(BarcodeMatch match) =>
         $"{SourceName(match.Source)} lists this" + (match.Name.Length > 0 ? $" as {match.Name}" : " without a name");
@@ -1092,7 +1096,7 @@
         var unit = Foods.UnitPrefs.Energy;
         var energy = match.Energy is { } kcal ? EnergyText(kcal, unit) : "";
         prefill = new Prefill(energy, unit, match.Energy, Grams(match.Protein), match.Protein,
-            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat, FoodBases.Code(match.Basis), match.ServingSize, match.Gtin, "100", 100);
+            Grams(match.Carbohydrate), match.Carbohydrate, Grams(match.Fat), match.Fat, FoodBases.Code(match.Basis), match.ServingSize, match.Gtin, "100", 100, match.Source);
         keepServing = true;
         foodName = match.Name;
         foodBrand = match.Brand ?? "";
@@ -1264,7 +1268,7 @@
             : kcal is { } k ? EnergyText(k, unit) : "";
         var perText = fill.Per is { } per ? FieldText(per, "0.##") : "";
         prefill = new Prefill(energy, unit, kcal, Grams(fill.Protein), fill.Protein, Grams(fill.Carbohydrate), fill.Carbohydrate,
-            Grams(fill.Fat), fill.Fat, fill.Basis, fill.Serving, "", perText, fill.Per);
+            Grams(fill.Fat), fill.Fat, fill.Basis, fill.Serving, "", perText, fill.Per, null);
         keepServing = true;
         labelFills++;
         // A name the member typed stays when the label shows none, and stays theirs; one the app filled in was for

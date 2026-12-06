@@ -105,6 +105,62 @@ public sealed class OpenFoodFactsImporterTests
     }
 
     [Fact]
+    public async Task A_concurrent_import_reading_another_basis_leaves_the_row_it_waited_for_alone()
+    {
+        Assert.SkipUnless(ConnectionString is { Length: > 0 }, $"Set {EnvironmentVariable} to run the database tests.");
+        // Both imports commit or wait on each other, so this one uses its own code and deletes it afterwards.
+        var code = $"race-{Guid.NewGuid():N}";
+        var cola = Sample().Single(f => f.ExternalId == "5449000000996") with { ExternalId = code };
+        await using var first = new NpgsqlConnection(ConnectionString);
+        await using var second = new NpgsqlConnection(ConnectionString);
+        await first.OpenAsync(Ct);
+        await second.OpenAsync(Ct);
+        try
+        {
+            await using var firstTx = await first.BeginTransactionAsync(Ct);
+            await OpenFoodFactsImporter.ImportAsync(firstTx, [cola], "1", Ct);
+
+            // The second import starts before the first commits, so it doesn't see the row, and waits on its insert.
+            await using var secondTx = await second.BeginTransactionAsync(Ct);
+            var racing = OpenFoodFactsImporter.ImportAsync(secondTx, [cola with { Basis = FoodBasis.Mass, Energy100 = 1 }], "2", Ct);
+            await WaitUntilBlockedAsync(second.ProcessID);
+            await firstTx.CommitAsync(Ct);
+            var result = await racing;
+            await secondTx.CommitAsync(Ct);
+
+            Assert.Equal(new OpenFoodFactsImportResult(0, 0, 1, 0), result);
+            await using var check = new NpgsqlCommand(
+                "select basis, energy_100 from public.foods where source = 'open_food_facts' and external_id = @code", first);
+            check.Parameters.AddWithValue("code", code);
+            await using var reader = await check.ExecuteReaderAsync(Ct);
+            Assert.True(await reader.ReadAsync(Ct));
+            Assert.Equal(("ml", cola.Energy100), (reader.GetString(0), reader.GetDouble(1)));
+        }
+        finally
+        {
+            await using var cleanup = new NpgsqlCommand(
+                "delete from public.foods where source = 'open_food_facts' and external_id = @code", first);
+            cleanup.Parameters.AddWithValue("code", code);
+            await cleanup.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+
+        async Task WaitUntilBlockedAsync(int pid)
+        {
+            await using var probe = new NpgsqlConnection(ConnectionString);
+            await probe.OpenAsync(Ct);
+            await using var waiting = new NpgsqlCommand("select cardinality(pg_blocking_pids(@pid)) > 0", probe);
+            waiting.Parameters.AddWithValue("pid", pid);
+            for (var i = 0; i < 200; i++)
+            {
+                if (await waiting.ExecuteScalarAsync(Ct) is true) return;
+                await Task.Delay(25, Ct);
+            }
+
+            Assert.Fail("The second import never waited on the first.");
+        }
+    }
+
+    [Fact]
     public async Task Streams_more_products_than_one_batch()
     {
         Assert.SkipUnless(ConnectionString is { Length: > 0 }, $"Set {EnvironmentVariable} to run the database tests.");

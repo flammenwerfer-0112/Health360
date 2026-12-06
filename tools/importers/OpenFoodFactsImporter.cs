@@ -42,6 +42,9 @@ public static class OpenFoodFactsImporter
           where (foods.barcode, foods.name, foods.brand, foods.energy_100, foods.protein_100, foods.carbohydrate_100, foods.fat_100, foods.nutrients_100, foods.portions)
             is distinct from
             (excluded.barcode, excluded.name, excluded.brand, excluded.energy_100, excluded.protein_100, excluded.carbohydrate_100, excluded.fat_100, excluded.nutrients_100, excluded.portions)
+            -- A concurrent import can insert the product after this one read "existing": its row is updated only if
+            -- the basis agrees, so values per 100 ml never land on a row per 100 g.
+            and foods.basis = excluded.basis
           returning (xmax = 0) as inserted
         )
         select (select u.inserted from upsert u), exists (select 1 from existing e where e.basis <> @basis)

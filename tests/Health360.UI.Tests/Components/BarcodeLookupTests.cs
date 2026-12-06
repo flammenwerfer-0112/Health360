@@ -407,9 +407,12 @@ public sealed class BarcodeLookupTests : AppTestContext
         Assert.Contains("Open Food Facts couldn't be reached", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
         Assert.Equal(("Tomato soup", Upc, Text(40.1, "0.#")), (Value(cut, "#new-food-name"), Value(cut, "#new-food-barcode"), Value(cut, "#new-food-energy")));
         Assert.True(cut.Find("#new-food-serving").HasAttribute("checked"));
+        // Open Food Facts' values are still shown, so its attribution is too.
+        cut.Find("#off-attribution");
 
         await SubmitAsync(cut, "#save-food");
         cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        Assert.Empty(cut.FindAll("#off-attribution"));
         Assert.Equal(Per100(40.123456), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
     }
 
