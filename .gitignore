@@ -12,3 +12,6 @@ obj/
 .vs/
 *.user
 TestResults/
+
+# Label OCR eval runs (readings of the eval photos; kept out of git, uploaded as CI artifacts)
+evals/label-ocr/results/

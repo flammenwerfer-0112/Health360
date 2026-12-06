@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    AI evals (PLAN.md §5): runs Health360.Server's AI paths against the live Anthropic API on a fixed set of inputs
+    with expected values, and scores the answers. Never part of the default test run: a run costs money and needs
+    an API key (ANTHROPIC_API_KEY). Only the scoring and the eval-set checks are unit tested
+    (tests/Health360.Evals.Tests). See evals/label-ocr/README.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Health360.Server\Health360.Server.csproj" />
+  </ItemGroup>
+
+</Project>

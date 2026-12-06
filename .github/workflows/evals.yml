@@ -1,0 +1,71 @@
+name: AI evals
+
+# Label OCR against the live Anthropic API (PLAN.md §5; evals/label-ocr/README.md). Costs money, so it runs only by
+# hand, or on a pull request that changes the label prompt, schema, model settings or the eval set. Needs the
+# ANTHROPIC_API_KEY repository secret; without it the live run is skipped and only the offline checks run.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to read the labels with (empty for the server default, Anthropic:Model)
+        required: false
+        default: ''
+      require_exit:
+        description: Fail unless the step's exit criterion is met (50+ photos, 90% exact on the headline values)
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - src/Health360.Server/Ai/LabelOcrReader.cs
+      - src/Health360.Server/Ai/StructuredClaude.cs
+      - src/Health360.Server/Ai/AnthropicOptions.cs
+      - src/Health360.Contracts/Ai/LabelOcr*.cs
+      - evals/**
+      - .github/workflows/evals.yml
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  label-ocr:
+    name: Label OCR eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      EVALS: dotnet run --project evals/Health360.Evals -c Release --no-build -- label-ocr
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet build evals/Health360.Evals -c Release -p:ContinuousIntegrationBuild=true
+      - name: Eval set is well formed (no API calls)
+        run: $EVALS check
+      - name: No API key
+        if: env.ANTHROPIC_API_KEY == ''
+        run: echo "::notice::ANTHROPIC_API_KEY is not set, so the live label OCR run was skipped."
+      - name: Live run, scored against the baseline
+        if: env.ANTHROPIC_API_KEY != ''
+        env:
+          MODEL: ${{ inputs.model }}
+          REQUIRE_EXIT: ${{ github.event_name == 'workflow_dispatch' && inputs.require_exit }}
+        run: |
+          args=(run --out "$RUNNER_TEMP/label-ocr/results.json" --baseline evals/label-ocr/baseline.json --summary "$GITHUB_STEP_SUMMARY")
+          if [ -n "$MODEL" ]; then args+=(--model "$MODEL"); fi
+          if [ "$REQUIRE_EXIT" = "true" ]; then args+=(--require-exit); fi
+          $EVALS "${args[@]}"
+      - name: Keep the readings and report
+        if: always() && env.ANTHROPIC_API_KEY != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: label-ocr-results
+          path: ${{ runner.temp }}/label-ocr/
+          if-no-files-found: ignore
+          retention-days: 30

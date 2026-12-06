@@ -33,6 +33,7 @@ Use current source, project files and `.github/workflows/ci.yml` to verify comma
 | `powersync` | Sync Streams and local service configuration |
 | `tools/drift` | Postgres publication versus `AppSchema` consistency check |
 | `tools/importers` | Reference-data imports (free-exercise-db, USDA FoodData Central) into system rows, keyed by `external_id` |
+| `evals` | AI evals against the live API (label OCR eval set, manifest, runner and scoring); not part of the default test run |
 | `tests` | Domain, UI, local database, server, drift and two-client sync tests |
 
 Keep business calculations in Domain, shared screens in UI, and platform APIs behind host-supplied adapters. Preserve Domain's purity analyzer (`BannedSymbols.txt`) and purity tests. Inject clocks and randomness; do not use ambient time, randomness, environment, network or filesystem access in Domain.
@@ -153,7 +154,7 @@ A default core test run does **not** establish database or two-client integratio
 
 ## AI changes
 
-AI calls run only in `Health360.Server`. Follow the existing structured-output path: schema generated from Contracts, strict deserialization, validation, refusal/truncation handling and at most one validation repair round. Deterministic values come from code. Preserve rate limits and manual fallbacks; do not claim planned quotas or usage logging already exist. Use recorded/fake responses for tests; live calls incur cost and are not part of the default test suite.
+AI calls run only in `Health360.Server`. Follow the existing structured-output path: schema generated from Contracts, strict deserialization, validation, refusal/truncation handling and at most one validation repair round. Deterministic values come from code. Preserve rate limits and manual fallbacks; do not claim planned quotas or usage logging already exist. Use recorded/fake responses for tests; live calls incur cost and are not part of the default test suite. A change to a label OCR prompt, schema or model needs a label OCR eval run ([evals/label-ocr/README.md](evals/label-ocr/README.md)); its offline checks run in the core tests.
 
 ## Completing work
 
