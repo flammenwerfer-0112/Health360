@@ -72,6 +72,17 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
 
     public Task DeleteAsync(string entryId) => FoodLog.DeleteAsync(db, RequireProfile(), entryId);
 
+    /// <summary>The profile's saved meals matching <paramref name="query"/> (all of them when it is empty), with their items.</summary>
+    public Task<IReadOnlyList<SavedMeal>> SearchSavedMealsAsync(string? query) => SavedMeals.SearchAsync(db, RequireProfile(), query, 20);
+
+    /// <summary>Saves the profile's entries, in this order, as a meal; throws <see cref="ArgumentException"/> for a name or list that can't be saved.</summary>
+    public Task<string> SaveMealAsync(string name, IReadOnlyList<string> entryIds) => SavedMeals.SaveAsync(db, RequireProfile(), name, entryIds, clock);
+
+    public Task<IReadOnlyList<string>> LogSavedMealAsync(string savedMealId, string meal, DateOnly date) =>
+        SavedMeals.LogAsync(db, RequireProfile(), savedMealId, meal, date, clock);
+
+    public Task DeleteSavedMealAsync(string savedMealId) => SavedMeals.DeleteAsync(db, RequireProfile(), savedMealId);
+
     /// <summary>The profile's targets row (empty when none is saved), now and after every change.</summary>
     public IAsyncEnumerable<NutritionTargetRow[]> WatchTargets(CancellationToken cancellationToken) =>
         NutritionTargetStore.Watch(db, RequireProfile(), cancellationToken);
