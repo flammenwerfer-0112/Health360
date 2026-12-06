@@ -15,6 +15,7 @@ Before changing a feature, read its implementation and tests, then the relevant 
 - [ADR 0002](docs/adr/0002-dotnet-maui-blazor.md): current platform and stack decision; supersedes ADR 0001.
 - [ADR 0003](docs/adr/0003-svg-charts.md): shared Razor SVG charts.
 - [ADR 0004](docs/adr/0004-barcode-scanner.md): camera barcode scanning (BarcodeScanning.Native.Maui).
+- [ADR 0005](docs/adr/0005-delete-wins-sync.md): deletes win over replayed inserts; new synced user tables call `private.track_deletes`.
 - [docs/calculations.md](docs/calculations.md): implemented body and physiology formulas and their primary sources.
 
 Use current source, project files and `.github/workflows/ci.yml` to verify commands and implemented behavior. Treat `docs/phase0.md` as historical prototype context. If code and documentation disagree, identify the discrepancy rather than silently assuming either is correct.
@@ -116,7 +117,7 @@ A default core test run does **not** establish database or two-client integratio
 
 - Add schema changes as new migrations. Do not rewrite migrations that have already been applied.
 - Review the existing RLS policies and sharing helpers before extending them.
-- When changing synced data, update these together: the Postgres publication, `powersync/sync-config.yaml`, `src/Health360.LocalDb/AppSchema.cs`, the relevant codecs and upload rules, and their tests.
+- When changing synced data, update these together: the Postgres publication, `powersync/sync-config.yaml`, `src/Health360.LocalDb/AppSchema.cs`, the relevant codecs and upload rules, and their tests. A new synced user table also calls `private.track_deletes` (ADR 0005).
 - Run the drift checker after synced-schema changes. It checks the client schema only, not every C# contract.
 
 ### Access control
