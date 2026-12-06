@@ -84,8 +84,10 @@ begin
   end if;
   -- Waits for a delete of this id that hasn't committed yet, so the check below, which reads afresh, sees its
   -- tombstone. Without it, an upsert could find no tombstone, then wait on the row the delete holds and insert once the
-  -- delete commits. A row lock rather than an advisory lock, so a delete takes no extra lock and can't deadlock with it.
-  execute format('select 1 from %s where id = $1 for key share', tg_relid::regclass) using new.id;
+  -- delete commits. FOR UPDATE is the lock the upsert takes anyway (PostgREST's merge-duplicates sets the id too, a key
+  -- update), so concurrent upserts of one row queue here instead of each holding a weaker lock and deadlocking on the
+  -- upgrade. A row lock rather than an advisory lock, so a delete takes no extra lock.
+  execute format('select 1 from %s where id = $1 for update', tg_relid::regclass) using new.id;
   if exists (select 1 from private.deleted_rows d where d.table_name = tg_table_name and d.row_id = new.id)
      and private.can_write_owner(case when tg_argv[1] = 'profile' then owner end,
                                  case when tg_argv[1] = 'household' then owner end) then

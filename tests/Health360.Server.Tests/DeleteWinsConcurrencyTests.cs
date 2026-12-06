@@ -64,6 +64,62 @@ public sealed class DeleteWinsConcurrencyTests(DatabaseFixture db) : IClassFixtu
         }
     }
 
+    [Fact]
+    public async Task Concurrent_upserts_of_the_same_row_do_not_deadlock()
+    {
+        var user = db.A!;
+        var id = Guid.CreateVersion7();
+        const int Devices = 8;
+        var connections = new List<NpgsqlConnection>();
+        try
+        {
+            for (var i = 0; i < Devices; i++)
+            {
+                connections.Add(await db.OpenAdminAsync());
+            }
+
+            await using (var setup = await BeginAsUserAsync(connections[0], user))
+            {
+                await ExecuteAsync(connections[0], setup, Upsert, id, user.ProfileId);
+                await setup.CommitAsync(Ct);
+            }
+
+            // PostgREST's merge-duplicates sets every column it was sent, the id included, so the upsert locks the row
+            // as for a key update. Many rounds of several devices replaying the same row at once.
+            for (var round = 0; round < 25; round++)
+            {
+                await Task.WhenAll(connections.Select(async connection =>
+                {
+                    await using var transaction = await BeginAsUserAsync(connection, user);
+                    await ExecuteAsync(connection, transaction, UpsertWithId, id, user.ProfileId);
+                    await transaction.CommitAsync(Ct);
+                }));
+            }
+        }
+        finally
+        {
+            foreach (var sql in new[] { "delete from public.measurements where id = $1", "delete from private.deleted_rows where row_id = $1" })
+            {
+                await using var cleanUp = new NpgsqlCommand(sql, connections[0]) { Parameters = { new() { Value = id } } };
+                await cleanUp.ExecuteNonQueryAsync(Ct);
+            }
+
+            foreach (var connection in connections)
+            {
+                await connection.DisposeAsync();
+            }
+        }
+    }
+
+    // As PostgREST writes a merge-duplicates upsert: every column sent is set from the proposed row, id included.
+    private const string UpsertWithId =
+        """
+        insert into public.measurements (id, profile_id, metric_code, category, value, unit, value_canonical, measured_at,
+                                         local_date, source)
+        values ($1, $2, 'weight', 'body', 80, 'kg', 80, '2026-12-01T07:00:00Z', '2026-12-01', 'manual')
+        on conflict (id) do update set id = excluded.id, profile_id = excluded.profile_id, value = excluded.value
+        """;
+
     // A weigh-in as PostgrestWriter.PutAsync uploads it: an upsert on the id.
     private const string Upsert =
         """
