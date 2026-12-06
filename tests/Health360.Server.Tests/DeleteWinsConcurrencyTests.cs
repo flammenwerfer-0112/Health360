@@ -41,8 +41,7 @@ public sealed class DeleteWinsConcurrencyTests(DatabaseFixture db) : IClassFixtu
             await using var retry = await BeginAsUserAsync(retrying, user);
             var upsert = ExecuteAsync(retrying, retry, Upsert, id, user.ProfileId);
             // The upsert must be waiting on the deleted row, not done already.
-            await Task.Delay(TimeSpan.FromMilliseconds(500), Ct);
-            Assert.False(upsert.IsCompleted);
+            await WaitUntilBlockedAsync(retrying.ProcessID, upsert);
 
             await delete.CommitAsync(Ct);
             await upsert.WaitAsync(TimeSpan.FromSeconds(10), Ct);
@@ -80,8 +79,7 @@ public sealed class DeleteWinsConcurrencyTests(DatabaseFixture db) : IClassFixtu
 
             await using var retry = await BeginAsUserAsync(retrying, user);
             var upsert = ExecuteAsync(retrying, retry, Upsert, id, user.ProfileId);
-            await Task.Delay(TimeSpan.FromMilliseconds(500), Ct);
-            Assert.False(upsert.IsCompleted);
+            await WaitUntilBlockedAsync(retrying.ProcessID, upsert);
 
             await ExecuteAsync(inserting, insert, "delete from public.measurements where id = $1", id);
             await insert.CommitAsync(Ct);
@@ -168,6 +166,29 @@ public sealed class DeleteWinsConcurrencyTests(DatabaseFixture db) : IClassFixtu
         values ($1, $2, 'weight', 'body', 80, 'kg', 80, '2026-12-01T07:00:00Z', '2026-12-01', 'manual')
         on conflict (id) do update set value = excluded.value
         """;
+
+    // Waits until the backend running a statement is blocked on a lock, so the test's next step is known to come after
+    // that statement has started and reached the wait.
+    private async Task WaitUntilBlockedAsync(int backend, Task statement)
+    {
+        await using var watcher = await db.OpenAdminAsync();
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            Assert.False(statement.IsCompleted, "The statement finished instead of waiting on the other transaction.");
+            await using var check = new NpgsqlCommand("select wait_event_type = 'Lock' from pg_stat_activity where pid = $1", watcher)
+            {
+                Parameters = { new() { Value = backend } },
+            };
+            if (await check.ExecuteScalarAsync(Ct) is true)
+            {
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+
+        Assert.Fail("The statement never waited on the other transaction.");
+    }
 
     private static async Task<NpgsqlTransaction> BeginAsUserAsync(NpgsqlConnection connection, TestUser user)
     {

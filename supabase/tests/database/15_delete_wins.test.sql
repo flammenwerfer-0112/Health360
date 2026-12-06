@@ -1,8 +1,8 @@
--- Delete wins over a stale insert (20261206000001_delete_wins.sql, ADR 0006): a deleted row stays deleted when a
+-- Delete wins over a stale insert (20261206000004_delete_wins.sql, ADR 0006): a deleted row stays deleted when a
 -- device replays its insert, while rows with a derived (UUIDv8) id can still be created again. Runs as `authenticated`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(29);
+select plan(31);
 
 -------- Every synced user table is covered, now and in every later migration
 -- G tables: reference data only the server writes. Every other table in the publication holds users' rows.
@@ -40,7 +40,7 @@ select is_empty(
 select is(
   (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
    where table_schema = 'private' and table_name = 'deleted_rows'),
-  array['table_name', 'row_id', 'profile_id', 'household_id', 'deleted_at'],
+  array['table_name', 'row_id', 'profile_id', 'household_id', 'deleted_at', 'owner_id'],
   'a tombstone holds ids and a time, nothing from the row');
 
 insert into auth.users (id, email) values
@@ -179,6 +179,15 @@ select is(
 select ok(not private.is_tombstoned('measurements', '0190a0b0-0000-7000-8000-000000000001', 'profile',
                                     current_setting('t.a')::uuid),
   'is_tombstoned does not answer B about A''s rows');
+select is(pg_temp.affected($$ delete from measurements where id = '0190a0b0-0000-7000-8000-000000000001' $$), 1::bigint,
+  'B deletes the row B made with that id');
+select is(
+  pg_temp.affected(format($$ insert into measurements (id, profile_id, metric_code, category, value, unit, value_canonical,
+                                                       measured_at, local_date, source)
+                             values ('0190a0b0-0000-7000-8000-000000000001', %L, 'weight', 'body', 80, 'kg', 80,
+                                     '2026-12-01T07:00:00Z', '2026-12-01', 'manual') $$,
+                          (select id from profiles where user_id = '00000000-0000-0000-0000-00000000000b'))),
+  0::bigint, 'and B''s replay of it is skipped: each owner keeps its own tombstone for a reused id');
 select throws_ok($$ select count(*) from private.deleted_rows $$, '42501', null, 'authenticated cannot read tombstones');
 select throws_ok(
   $$ select private.track_deletes('public.measurements', 'profile_id', 'profile') $$,

@@ -32,7 +32,10 @@ create table private.deleted_rows (
   profile_id uuid,
   household_id uuid,
   deleted_at timestamptz not null default now(),
-  primary key (table_name, row_id),
+  -- One tombstone per owner: if an id was deleted under one owner and later used and deleted under another, each
+  -- owner's replay is still recognised.
+  owner_id uuid not null generated always as (coalesce(profile_id, household_id)) stored,
+  primary key (table_name, row_id, owner_id),
   constraint deleted_rows_one_owner check ((profile_id is null) <> (household_id is null))
 );
 revoke all on private.deleted_rows from public, anon, authenticated;
@@ -66,7 +69,7 @@ begin
   values (tg_table_name, old.id,
           case when tg_argv[1] = 'profile' then owner end,
           case when tg_argv[1] = 'household' then owner end)
-  on conflict (table_name, row_id) do update set deleted_at = excluded.deleted_at;
+  on conflict (table_name, row_id, owner_id) do update set deleted_at = excluded.deleted_at;
   return old;
 end $$;
 
@@ -79,6 +82,7 @@ language sql stable security definer set search_path = '' as $$
                                  case when owner_kind = 'household' then owner end)
      and exists (select 1 from private.deleted_rows d
                  where d.table_name = is_tombstoned.table_name and d.row_id = is_tombstoned.row_id
+                   and d.owner_id = owner
                    and (case when owner_kind = 'profile' then d.profile_id else d.household_id end) = owner)
 $$;
 
@@ -176,6 +180,8 @@ select private.track_deletes('public.recipes', 'household_id', 'household');
 select private.track_deletes('public.recipe_ingredients', 'household_id', 'household');
 select private.track_deletes('public.food_log_entries', 'profile_id', 'profile');
 select private.track_deletes('public.nutrition_targets', 'profile_id', 'profile');
+select private.track_deletes('public.saved_meals', 'profile_id', 'profile');
+select private.track_deletes('public.saved_meal_items', 'profile_id', 'profile');
 
 revoke all on function private.is_derived_id(uuid), private.can_write_owner(uuid, uuid),
   private.is_tombstoned(text, uuid, text, uuid), private.record_deleted_row(), private.skip_deleted_row(),
