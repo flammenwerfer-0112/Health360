@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/evals/">
+    <Project Path="evals/Health360.Evals/Health360.Evals.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Health360.Contracts/Health360.Contracts.csproj" />
     <Project Path="src/Health360.Domain/Health360.Domain.csproj" />
@@ -10,6 +13,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Health360.Domain.Tests/Health360.Domain.Tests.csproj" />
     <Project Path="tests/Health360.Drift.Tests/Health360.Drift.Tests.csproj" />
+    <Project Path="tests/Health360.Evals.Tests/Health360.Evals.Tests.csproj" />
     <Project Path="tests/Health360.Importers.Tests/Health360.Importers.Tests.csproj" />
     <Project Path="tests/Health360.LocalDb.Tests/Health360.LocalDb.Tests.csproj" />
     <Project Path="tests/Health360.Server.Tests/Health360.Server.Tests.csproj" />

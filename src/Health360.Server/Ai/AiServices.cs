@@ -24,6 +24,7 @@ public static class AiServices
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddSingleton<StructuredClaude>();
+        services.AddSingleton<LabelOcrReader>();
         services.AddSingleton<IAiConsents, AiConsents>();
 
         // Every AI request costs money, so each signed-in user gets a fixed number per hour. The

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\evals\Health360.Evals\Health360.Evals.csproj" />
+    <!-- For IPhotoCapture.PhotoMaxSide: eval photos are capped at the size the app sends. -->
+    <ProjectReference Include="..\..\src\Health360.UI\Health360.UI.csproj" />
+  </ItemGroup>
+
+</Project>

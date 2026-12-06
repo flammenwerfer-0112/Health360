@@ -2,6 +2,7 @@
   "solution": {
     "path": "Health360.slnx",
     "projects": [
+      "evals/Health360.Evals/Health360.Evals.csproj",
       "src/Health360.Contracts/Health360.Contracts.csproj",
       "src/Health360.Domain/Health360.Domain.csproj",
       "src/Health360.LocalDb/Health360.LocalDb.csproj",
@@ -9,6 +10,7 @@
       "src/Health360.UI/Health360.UI.csproj",
       "tests/Health360.Domain.Tests/Health360.Domain.Tests.csproj",
       "tests/Health360.Drift.Tests/Health360.Drift.Tests.csproj",
+      "tests/Health360.Evals.Tests/Health360.Evals.Tests.csproj",
       "tests/Health360.Importers.Tests/Health360.Importers.Tests.csproj",
       "tests/Health360.LocalDb.Tests/Health360.LocalDb.Tests.csproj",
       "tests/Health360.Server.Tests/Health360.Server.Tests.csproj",

@@ -42,6 +42,7 @@ The **.NET solution** (Phase 0b, [ADR 0002](docs/adr/0002-dotnet-maui-blazor.md)
 | `tests/` | xUnit and bUnit tests for the .NET projects, including the two-client sync tests (`tests/Health360.Sync.Tests`) |
 | `supabase` | Migrations, RLS, pgTAP tests, Auth config |
 | `powersync` | Sync Streams and local PowerSync config |
+| `evals` | AI evals against the live Anthropic API, run by hand or by the `AI evals` workflow, never by the default tests: the label OCR eval set and its runner ([evals/label-ocr/README.md](evals/label-ocr/README.md)) |
 | `tools` | Schema drift check (`tools/drift`), reference-data importers (`tools/importers`: free-exercise-db, USDA FoodData Central, Open Food Facts), local DB test runner (`tools/db`), cloud environment setup (`tools/cloud`) |
 
 ## Quick start
