@@ -38,6 +38,7 @@ public static class UiServices
         services.AddSingleton<FoodService>();
         services.TryAddSingleton<IRestNotifications, InAppRestNotifications>();
         services.TryAddSingleton<IBarcodeScanner, NoBarcodeScanner>();
+        services.TryAddSingleton<ILabelCamera, NoLabelCamera>();
         // The API's reader comes from AddApiClient; without it, reading a label isn't offered.
         services.TryAddSingleton<ILabelReader, NoLabelReader>();
         services.AddSingleton<LabelScanService>();

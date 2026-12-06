@@ -15,6 +15,7 @@ Before changing a feature, read its implementation and tests, then the relevant 
 - [ADR 0002](docs/adr/0002-dotnet-maui-blazor.md): current platform and stack decision; supersedes ADR 0001.
 - [ADR 0003](docs/adr/0003-svg-charts.md): shared Razor SVG charts.
 - [ADR 0004](docs/adr/0004-barcode-scanner.md): camera barcode scanning (BarcodeScanning.Native.Maui).
+- [ADR 0005](docs/adr/0005-label-camera.md): in-app label camera with a viewfinder framing guide.
 - [docs/calculations.md](docs/calculations.md): implemented body and physiology formulas and their primary sources.
 
 Use current source, project files and `.github/workflows/ci.yml` to verify commands and implemented behavior. Treat `docs/phase0.md` as historical prototype context. If code and documentation disagree, identify the discrepancy rather than silently assuming either is correct.

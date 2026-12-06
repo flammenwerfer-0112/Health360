@@ -5,10 +5,12 @@
 @inject LabelScanService Labels
 @inject ProfileService Profiles
 @inject IPhotoCapture Capture
+@inject ILabelCamera Camera
 @inject ILogger<LabelScan> Logger
 
-@* Reading a nutrition label from a photo (docs/FEATURES.md, Nutrition-label OCR): consent, a framing guide, the photo
-   to check, and the values to confirm. Nothing here saves a food: Fill hands one column to the New food form. *@
+@* Reading a nutrition label from a photo (docs/FEATURES.md, Nutrition-label OCR): consent, a framing guide (here, and
+   in the viewfinder of the in-app camera where the host has one), the photo to check, and the values to confirm.
+   Nothing here saves a food: Fill hands one column to the New food form. *@
 <div class="label-scan" id="label-scan">
     @switch (stage)
     {
@@ -49,11 +51,11 @@
                     <li>Only the table: no faces or other papers.</li>
                 </ul>
                 <div class="inline">
-                    @if (Capture.CanTakePhoto)
+                    @if (CanTake)
                     {
                         <button type="button" class="primary" id="label-take" disabled="@working" @onclick="() => CaptureAsync(true)">Take photo</button>
                     }
-                    <button type="button" class="@(Capture.CanTakePhoto ? "secondary" : "primary")" id="label-pick" disabled="@working" @onclick="() => CaptureAsync(false)">Choose a photo</button>
+                    <button type="button" class="@(CanTake ? "secondary" : "primary")" id="label-pick" disabled="@working" @onclick="() => CaptureAsync(false)">Choose a photo</button>
                     <button type="button" class="secondary" id="label-cancel" disabled="@working" @onclick="Reset">Cancel</button>
                 </div>
             </div>
@@ -179,6 +181,9 @@
     // Cancels the read in flight when the scan is reset or the page is left, so the photo stops being sent.
     private CancellationTokenSource? readCancel;
 
+    // The in-app camera draws the guide in its viewfinder; without one, the system camera opens after the tips.
+    private bool CanTake => Camera.IsAvailable || Capture.CanTakePhoto;
+
     private string PhotoUrl => photo is null ? "" : "data:image/jpeg;base64," + Convert.ToBase64String(photo);
 
     private static readonly (LabelField Field, string Name, string Unit)[] Rows =
@@ -272,10 +277,12 @@
         var started = generation;
         note = null;
         working = true;
-        CapturedPhoto? captured;
+        LabelShot shot;
         try
         {
-            captured = take ? await Capture.TakeAsync() : await Capture.PickAsync();
+            shot = take && Camera.IsAvailable
+                ? await Camera.TakeAsync()
+                : (take ? await Capture.TakeAsync() : await Capture.PickAsync()) is { } captured ? LabelShot.Taken(captured.Photo) : LabelShot.Cancelled;
         }
         catch (Exception x) when (x is not OperationCanceledException)
         {
@@ -289,9 +296,21 @@
             if (started == generation) working = false;
         }
 
-        if (started != generation || captured is null) return;
+        if (started != generation) return;
+        switch (shot.Status)
+        {
+            case LabelShotStatus.NoPermission:
+                note = "Health360 isn't allowed to use the camera. Allow it in your device's settings, or choose a photo.";
+                return;
+            case LabelShotStatus.NoCamera:
+                note = "No camera was found on this device. Choose a photo instead.";
+                return;
+            case not LabelShotStatus.Taken:
+                return;
+        }
+
         // Stripped as soon as it arrives, so nothing it carried (location, camera, times) is shown, kept or sent.
-        photo = Health360.LocalDb.LabelPhoto.Prepare(captured.Photo);
+        photo = Health360.LocalDb.LabelPhoto.Prepare(shot.Jpeg);
         if (photo is null)
         {
             note = "That photo can't be read here. Take a new one, or choose a JPEG photo that's the right way up.";
