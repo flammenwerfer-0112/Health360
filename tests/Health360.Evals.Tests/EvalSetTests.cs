@@ -112,7 +112,15 @@ public sealed class EvalSetTests
         using var dir = new TempDir();
         Directory.CreateDirectory(Path.Combine(dir.Path, "photos"));
         // A link back to the set's own folder would loop forever if the check followed it.
-        Directory.CreateSymbolicLink(Path.Combine(dir.Path, "photos", "loop"), dir.Path);
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(dir.Path, "photos", "loop"), dir.Path);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+        {
+            // Windows without Developer Mode or the symlink privilege can't create one; there's nothing to test then.
+            Assert.Skip($"This machine can't create symbolic links: {e.Message}");
+        }
         var path = Path.Combine(dir.Path, "manifest.json");
         File.WriteAllText(path, """{"version":1,"cases":[]}""");
 
