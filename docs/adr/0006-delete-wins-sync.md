@@ -36,5 +36,6 @@ The client needs no change. The two-device test `ARetriedInsertDoesNotBringBackA
 
 - Tombstones are kept indefinitely for now, since a device can stay offline for any length of time. They are small: a table name, two uuids and a time per deleted row. Pruning, if their number ever matters, must keep each one longer than any client stays offline.
 - An id that was deleted can never be inserted again by a signed-in user. That is only a limit for derived ids, which are exempt.
+- A replay of the caller's own deleted row is skipped even if the table's insert policy would refuse its other values (say, a grant naming a household the caller has since left): it returns success with no change instead of 42501. Nothing is written and nothing about anyone else's data is revealed. Repeating every table's insert policy in the trigger would have to track each policy change. Revisit if a client ever relies on that error.
 - Children of a deleted parent that a device creates offline still fail their foreign key and are quarantined, as before; they do not bring the parent back.
 - Rows with derived ids still follow last-write-wins, so a replayed pin can come back after an unpin. That is the trade for being able to pin again.
