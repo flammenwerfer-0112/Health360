@@ -422,13 +422,39 @@ public static class AppSchema
         ("manual_fat_g", ColumnType.Real),
         ("manual_carbohydrate_g", ColumnType.Real));
 
+    public static Table SavedMeals { get; } = Synced("saved_meals",
+        ("profile_id", ColumnType.Text),
+        ("name", ColumnType.Text),
+        ("item_count", ColumnType.Integer));
+
+    public static Table SavedMealItems { get; } = Synced("saved_meal_items",
+        ("profile_id", ColumnType.Text),
+        ("saved_meal_id", ColumnType.Text),
+        ("position", ColumnType.Integer),
+        ("food_id", ColumnType.Text),
+        ("recipe_id", ColumnType.Text),
+        ("name", ColumnType.Text),
+        ("brand", ColumnType.Text),
+        ("quantity", ColumnType.Real),
+        ("quantity_unit", ColumnType.Text),
+        ("portion_name", ColumnType.Text),
+        ("basis", ColumnType.Text),
+        ("base_amount", ColumnType.Real),
+        ("energy", ColumnType.Real),
+        ("protein", ColumnType.Real),
+        ("carbohydrate", ColumnType.Real),
+        ("fat", ColumnType.Real),
+        ("nutrients", ColumnType.Text),
+        ("incomplete_nutrients", ColumnType.Text),
+        ("is_estimate", ColumnType.Integer));
+
     public static IReadOnlyList<Table> Tables { get; } =
         [
             Profiles, Households, HouseholdMembers, SharingGrants, Consents, ReferenceDatasets, MetricDefinitions,
             MeasurementGroups, Measurements, ZoneSets, MetricPinsTable, ProgressPhotos, Exercises, WorkoutTemplates,
             TemplateExercises, WorkoutSessions, CardioEstimates, SessionExercises, SetLogs, TrainingLocations, Programs, ScheduledWorkouts,
-            PersonalRecords, Nutrients, Foods, Recipes, RecipeIngredients, FoodLogEntries, NutritionTargets, FailedUploadsTable, PhotoUploadsTable,
-            PhotoDeletionsTable, WorkoutState,
+            PersonalRecords, Nutrients, Foods, Recipes, RecipeIngredients, FoodLogEntries, NutritionTargets, SavedMeals, SavedMealItems,
+            FailedUploadsTable, PhotoUploadsTable, PhotoDeletionsTable, WorkoutState,
         ];
 
     public static Schema Schema { get; } = new([.. Tables]);
@@ -500,6 +526,12 @@ public static class AppSchema
                 ["incomplete_nutrients"] = ServerColumnType.Json,
                 ["is_estimate"] = ServerColumnType.Boolean,
             },
+            ["saved_meal_items"] = new Dictionary<string, ServerColumnType>(StringComparer.Ordinal)
+            {
+                ["nutrients"] = ServerColumnType.Json,
+                ["incomplete_nutrients"] = ServerColumnType.Json,
+                ["is_estimate"] = ServerColumnType.Boolean,
+            },
         };
 
     /// <summary>
@@ -529,7 +561,7 @@ public static class AppSchema
                 "profiles", "consents", "sharing_grants", "measurement_groups", "measurements", "zone_sets", "metric_pins",
                 "progress_photos", "exercises", "workout_templates", "template_exercises", "workout_sessions",
                 "session_exercises", "set_logs", "cardio_estimates", "training_locations", "programs", "scheduled_workouts", "personal_records",
-                "foods", "recipes", "recipe_ingredients", "food_log_entries", "nutrition_targets",
+                "foods", "recipes", "recipe_ingredients", "food_log_entries", "nutrition_targets", "saved_meals", "saved_meal_items",
             ],
             StringComparer.Ordinal);
 
