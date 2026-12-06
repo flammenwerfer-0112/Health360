@@ -1,4 +1,4 @@
--- Delete wins over a stale insert (20261206000001_delete_wins.sql, ADR 0005): a deleted row stays deleted when a
+-- Delete wins over a stale insert (20261206000001_delete_wins.sql, ADR 0006): a deleted row stays deleted when a
 -- device replays its insert, while rows with a derived (UUIDv8) id can still be created again. Runs as `authenticated`.
 begin;
 create extension if not exists pgtap with schema extensions;

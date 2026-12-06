@@ -5,7 +5,7 @@ Health360 is one app for planning and reaching health and fitness goals. It cove
 **Related docs**
 - [FEATURES.md](FEATURES.md): the feature catalogue, module by module, with competitor sources.
 - [adr/0002-dotnet-maui-blazor.md](adr/0002-dotnet-maui-blazor.md): the current stack, .NET MAUI + Blazor + ASP.NET Core, and the platform scope.
-- [adr/0005-delete-wins-sync.md](adr/0005-delete-wins-sync.md): a delete wins over a replayed insert of the same row (server tombstones).
+- [adr/0006-delete-wins-sync.md](adr/0006-delete-wins-sync.md): a delete wins over a replayed insert of the same row (server tombstones).
 - [adr/0001-language-and-stack.md](adr/0001-language-and-stack.md): the earlier TypeScript/Expo decision (superseded) and the full language comparison.
 
 ## Decisions
@@ -122,7 +122,7 @@ The Phase 0 TypeScript prototype (`apps/`, `packages/`, `supabase/functions/`, `
   - `reference`: G tables.
   - `shared_profile` (on demand): **must** check `sharing_grants`.
 - Delete triggers or functions remove the matching Storage files.
-- **Deletes win** ([ADR 0005](adr/0005-delete-wins-sync.md)): deleting a user's row leaves a tombstone (`private.deleted_rows`: table, id, owner, time), and a later insert of that id, such as a device retrying an upload whose answer it never got, is skipped instead of bringing the row back. Rows with derived UUIDv8 ids (pins, records, nutrition targets, food copies) and system rows are exempt. A migration that adds a synced user table calls `private.track_deletes`; pgTAP fails otherwise.
+- **Deletes win** ([ADR 0006](adr/0006-delete-wins-sync.md)): deleting a user's row leaves a tombstone (`private.deleted_rows`: table, id, owner, time), and a later insert of that id, such as a device retrying an upload whose answer it never got, is skipped instead of bringing the row back. Rows with derived UUIDv8 ids (pins, records, nutrition targets, food copies) and system rows are exempt. A migration that adds a synced user table calls `private.track_deletes`; pgTAP fails otherwise.
 
 ### 2.4 AI layer
 - **Where it runs:** the ASP.NET Core API only. `ANTHROPIC_API_KEY` is kept in the host's secret store and never reaches the MAUI app.

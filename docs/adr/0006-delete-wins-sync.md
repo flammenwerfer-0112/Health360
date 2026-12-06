@@ -1,4 +1,4 @@
-# ADR 0005: Deletes win over replayed inserts (server tombstones)
+# ADR 0006: Deletes win over replayed inserts (server tombstones)
 
 - **Status:** Accepted
 - **Date:** 2026-12-06

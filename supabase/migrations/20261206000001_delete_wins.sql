@@ -1,4 +1,4 @@
--- Delete wins over a stale insert (ADR 0005; PLAN.md §2.3, "RLS and sync").
+-- Delete wins over a stale insert (ADR 0006; PLAN.md §2.3, "RLS and sync").
 --
 -- Uploads are upserts by id (LocalDb PostgrestWriter.PutAsync): PowerSync replays a locally inserted row as a PUT
 -- until the device has finished its queue transaction. If the first attempt reached the database but the device never

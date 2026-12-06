@@ -359,7 +359,7 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         Assert.Single(await FailedAsync(A1, id));
     }
 
-    // ADR 0005. A1's upload of a new weigh-in reaches the server, but A1 never hears back, so the write is still in its
+    // ADR 0006. A1's upload of a new weigh-in reaches the server, but A1 never hears back, so the write is still in its
     // queue. A2 receives the weigh-in and deletes it. When A1 retries, its upsert of the same id used to put the deleted
     // row back on every device; now the server skips it, and the row stays deleted everywhere.
     [Fact]
