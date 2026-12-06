@@ -2,7 +2,7 @@
 -- device replays its insert, while rows with a derived (UUIDv8) id can still be created again. Runs as `authenticated`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(26);
+select plan(29);
 
 -------- Every synced user table is covered, now and in every later migration
 -- G tables: reference data only the server writes. Every other table in the publication holds users' rows.
@@ -23,6 +23,13 @@ select is_empty(
                        and t.tgfoid = 'private.skip_deleted_row'::regproc)
      order by 1 $$,
   'every synced user table skips inserts of deleted rows');
+select is_empty(
+  $$ select p.tablename::text from pg_publication_tables p
+     where p.pubname = 'powersync' and p.tablename not in (select relname from reference_tables)
+       and not exists (select 1 from pg_trigger t where t.tgrelid = format('%I.%I', p.schemaname, p.tablename)::regclass
+                       and t.tgfoid = 'private.undo_deleted_insert'::regproc)
+     order by 1 $$,
+  'every synced user table undoes an insert that raced a delete');
 select is_empty(
   $$ select t.tgrelid::regclass::text from pg_trigger t
      where t.tgfoid = 'private.skip_deleted_row'::regproc
@@ -162,6 +169,16 @@ select pg_temp.login('b');
 select throws_ok(
   format($$ select pg_temp.put_weight('0190a0b0-0000-7000-8000-000000000001', %L, 80) $$, current_setting('t.a')),
   '42501', null, 'B''s forged insert of A''s deleted row is still refused, not silently skipped');
+select is(
+  pg_temp.affected(format($$ insert into measurements (id, profile_id, metric_code, category, value, unit, value_canonical,
+                                                       measured_at, local_date, source)
+                             values ('0190a0b0-0000-7000-8000-000000000001', %L, 'weight', 'body', 80, 'kg', 80,
+                                     '2026-12-01T07:00:00Z', '2026-12-01', 'manual') $$,
+                          (select id from profiles where user_id = '00000000-0000-0000-0000-00000000000b'))),
+  1::bigint, 'B inserting A''s deleted id under B''s own profile is treated as any unused id, so it reveals nothing');
+select ok(not private.is_tombstoned('measurements', '0190a0b0-0000-7000-8000-000000000001', 'profile',
+                                    current_setting('t.a')::uuid),
+  'is_tombstoned does not answer B about A''s rows');
 select throws_ok($$ select count(*) from private.deleted_rows $$, '42501', null, 'authenticated cannot read tombstones');
 select throws_ok(
   $$ select private.track_deletes('public.measurements', 'profile_id', 'profile') $$,

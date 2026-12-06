@@ -47,9 +47,9 @@ $$;
 -- as the U and H write policies allow. A caller with no signed-in user (the server's own maintenance role) may.
 create function private.can_write_owner(profile_id uuid, household_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select (select auth.uid()) is null
-      or profile_id in (select private.my_profile_ids())
-      or household_id in (select private.my_household_ids())
+  select coalesce((select auth.uid()) is null
+                  or profile_id in (select private.my_profile_ids())
+                  or household_id in (select private.my_household_ids()), false)
 $$;
 
 -- AFTER DELETE, for each row, on every synced user table. TG_ARGV[0] names the owner column and TG_ARGV[1] its kind,
@@ -70,6 +70,18 @@ begin
   return old;
 end $$;
 
+-- Whether this row's id was deleted from this table while it had this owner. A replay carries the owner the row had,
+-- so matching it means a caller probing another owner's deleted id under their own owner learns nothing: the insert
+-- goes ahead as for any unused id. It answers only for an owner the caller may write, so it reveals nobody else's.
+create function private.is_tombstoned(table_name text, row_id uuid, owner_kind text, owner uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.can_write_owner(case when owner_kind = 'profile' then owner end,
+                                 case when owner_kind = 'household' then owner end)
+     and exists (select 1 from private.deleted_rows d
+                 where d.table_name = is_tombstoned.table_name and d.row_id = is_tombstoned.row_id
+                   and (case when owner_kind = 'profile' then d.profile_id else d.household_id end) = owner)
+$$;
+
 -- BEFORE INSERT, for each row: skips the insert of a row that was deleted. The tombstone is honoured only for a caller
 -- who may write the new row's owner, so a write that RLS refuses (another user's profile) is still refused, rather
 -- than reported as done, and the tombstone's existence isn't revealed to anyone else.
@@ -78,25 +90,45 @@ language plpgsql security definer set search_path = '' as $$
 declare
   owner uuid := (to_jsonb(new) ->> tg_argv[0])::uuid;
 begin
-  -- Rows with no owner (system rows) and derived ids never have tombstones.
-  if new.id is null or owner is null or private.is_derived_id(new.id) then
+  -- Rows with no owner (system rows) and derived ids never have tombstones. A caller who may not write the owner
+  -- gets no skip and takes no lock here; RLS refuses the insert.
+  if new.id is null or owner is null or private.is_derived_id(new.id)
+     or not private.can_write_owner(case when tg_argv[1] = 'profile' then owner end,
+                                    case when tg_argv[1] = 'household' then owner end) then
     return new;
   end if;
   -- Waits for a delete of this id that hasn't committed yet, so the check below, which reads afresh, sees its
   -- tombstone. Without it, an upsert could find no tombstone, then wait on the row the delete holds and insert once the
   -- delete commits. FOR UPDATE is the lock the upsert takes anyway (PostgREST's merge-duplicates sets the id too, a key
   -- update), so concurrent upserts of one row queue here instead of each holding a weaker lock and deadlocking on the
-  -- upgrade. A row lock rather than an advisory lock, so a delete takes no extra lock.
-  execute format('select 1 from %s where id = $1 for update', tg_relid::regclass) using new.id;
-  if exists (select 1 from private.deleted_rows d where d.table_name = tg_table_name and d.row_id = new.id)
-     and private.can_write_owner(case when tg_argv[1] = 'profile' then owner end,
-                                 case when tg_argv[1] = 'household' then owner end) then
+  -- upgrade. Only a row with this owner is locked, so nobody can hold up another owner's row. A row lock rather than
+  -- an advisory lock, so a delete takes no extra lock; a row that doesn't exist yet is covered by undo_deleted_insert.
+  execute format('select 1 from %s where id = $1 and %I = $2 for update', tg_relid::regclass, tg_argv[0])
+    using new.id, owner;
+  if private.is_tombstoned(tg_table_name, new.id, tg_argv[1], owner) then
     return null;
   end if;
   return new;
 end $$;
 
--- Attaches both triggers to a synced user table. owner_column holds the row's profile or household id (the row's own
+-- AFTER INSERT, for each row: removes a row whose insert got past skip_deleted_row while the row didn't exist yet, and
+-- whose id was deleted before the insert finished: the insert waited on an uncommitted insert of the same id, which was
+-- then deleted, so the insert found no conflict. Statements in this function read afresh, so they see that delete's
+-- tombstone. Almost always a single tombstone lookup that finds nothing.
+create function private.undo_deleted_insert() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  owner uuid := (to_jsonb(new) ->> tg_argv[0])::uuid;
+begin
+  if owner is null or private.is_derived_id(new.id)
+     or not private.is_tombstoned(tg_table_name, new.id, tg_argv[1], owner) then
+    return null;
+  end if;
+  execute format('delete from %s where id = $1', tg_relid::regclass) using new.id;
+  return null;
+end $$;
+
+-- Attaches the three triggers to a synced user table. owner_column holds the row's profile or household id (the row's own
 -- id for profiles and households themselves); owner_kind says which. BEFORE triggers fire in name order, and the skip
 -- trigger's leading underscore sorts it before the table's own (lower-case) triggers, so a replay of a deleted row is
 -- skipped before a canonicalizing trigger can reject its stale values, which would quarantine it.
@@ -112,6 +144,8 @@ begin
                  name || '_record_deleted', target, owner_column, owner_kind);
   execute format('create trigger %I before insert on %s for each row execute function private.skip_deleted_row(%L, %L)',
                  '_' || name || '_skip_deleted', target, owner_column, owner_kind);
+  execute format('create trigger %I after insert on %s for each row execute function private.undo_deleted_insert(%L, %L)',
+                 name || '_undo_deleted_insert', target, owner_column, owner_kind);
 end $$;
 -- Only migrations call it. It runs with the caller's rights, so authenticated, who owns no table, can't attach
 -- anything with it; the EXECUTE grant below is only there because 00_rls_coverage.test.sql expects one on every helper.
@@ -143,8 +177,9 @@ select private.track_deletes('public.recipe_ingredients', 'household_id', 'house
 select private.track_deletes('public.food_log_entries', 'profile_id', 'profile');
 select private.track_deletes('public.nutrition_targets', 'profile_id', 'profile');
 
-revoke all on function private.is_derived_id(uuid), private.can_write_owner(uuid, uuid), private.record_deleted_row(),
-  private.skip_deleted_row(), private.track_deletes(regclass, text, text) from public, anon;
+revoke all on function private.is_derived_id(uuid), private.can_write_owner(uuid, uuid),
+  private.is_tombstoned(text, uuid, text, uuid), private.record_deleted_row(), private.skip_deleted_row(),
+  private.undo_deleted_insert(), private.track_deletes(regclass, text, text) from public, anon;
 -- Trigger helpers run with the caller's EXECUTE rights (00_rls_coverage.test.sql checks every private helper).
 grant execute on function private.is_derived_id(uuid), private.can_write_owner(uuid, uuid),
-  private.track_deletes(regclass, text, text) to authenticated;
+  private.is_tombstoned(text, uuid, text, uuid), private.track_deletes(regclass, text, text) to authenticated;
