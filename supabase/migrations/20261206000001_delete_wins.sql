@@ -78,9 +78,14 @@ language plpgsql security definer set search_path = '' as $$
 declare
   owner uuid := (to_jsonb(new) ->> tg_argv[0])::uuid;
 begin
-  if new.id is null or private.is_derived_id(new.id) then
+  -- Rows with no owner (system rows) and derived ids never have tombstones.
+  if new.id is null or owner is null or private.is_derived_id(new.id) then
     return new;
   end if;
+  -- Waits for a delete of this id that hasn't committed yet, so the check below, which reads afresh, sees its
+  -- tombstone. Without it, an upsert could find no tombstone, then wait on the row the delete holds and insert once the
+  -- delete commits. A row lock rather than an advisory lock, so a delete takes no extra lock and can't deadlock with it.
+  execute format('select 1 from %s where id = $1 for key share', tg_relid::regclass) using new.id;
   if exists (select 1 from private.deleted_rows d where d.table_name = tg_table_name and d.row_id = new.id)
      and private.can_write_owner(case when tg_argv[1] = 'profile' then owner end,
                                  case when tg_argv[1] = 'household' then owner end) then
@@ -90,7 +95,9 @@ begin
 end $$;
 
 -- Attaches both triggers to a synced user table. owner_column holds the row's profile or household id (the row's own
--- id for profiles and households themselves); owner_kind says which.
+-- id for profiles and households themselves); owner_kind says which. BEFORE triggers fire in name order, and the skip
+-- trigger's leading underscore sorts it before the table's own (lower-case) triggers, so a replay of a deleted row is
+-- skipped before a canonicalizing trigger can reject its stale values, which would quarantine it.
 create function private.track_deletes(target regclass, owner_column text, owner_kind text) returns void
 language plpgsql set search_path = '' as $$
 declare
@@ -102,7 +109,7 @@ begin
   execute format('create trigger %I after delete on %s for each row execute function private.record_deleted_row(%L, %L)',
                  name || '_record_deleted', target, owner_column, owner_kind);
   execute format('create trigger %I before insert on %s for each row execute function private.skip_deleted_row(%L, %L)',
-                 name || '_skip_deleted', target, owner_column, owner_kind);
+                 '_' || name || '_skip_deleted', target, owner_column, owner_kind);
 end $$;
 -- Only migrations call it. It runs with the caller's rights, so authenticated, who owns no table, can't attach
 -- anything with it; the EXECUTE grant below is only there because 00_rls_coverage.test.sql expects one on every helper.

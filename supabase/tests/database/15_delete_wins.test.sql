@@ -2,7 +2,7 @@
 -- device replays its insert, while rows with a derived (UUIDv8) id can still be created again. Runs as `authenticated`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(26);
 
 -------- Every synced user table is covered, now and in every later migration
 -- G tables: reference data only the server writes. Every other table in the publication holds users' rows.
@@ -23,6 +23,13 @@ select is_empty(
                        and t.tgfoid = 'private.skip_deleted_row'::regproc)
      order by 1 $$,
   'every synced user table skips inserts of deleted rows');
+select is_empty(
+  $$ select t.tgrelid::regclass::text from pg_trigger t
+     where t.tgfoid = 'private.skip_deleted_row'::regproc
+       and exists (select 1 from pg_trigger o
+                   where o.tgrelid = t.tgrelid and o.oid <> t.oid and not o.tgisinternal
+                     and o.tgtype & 2 = 2 and o.tgtype & 4 = 4 and o.tgname::text collate "C" < t.tgname::text collate "C") $$,
+  'the skip trigger is the first BEFORE INSERT trigger, so no canonicalizing trigger can reject a replay first');
 select is(
   (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
    where table_schema = 'private' and table_name = 'deleted_rows'),
@@ -91,6 +98,13 @@ select ok(not pg_temp.tombstoned('measurements', '0190a0b0-0000-7000-8000-000000
   'a row that never existed was not deleted');
 select ok(not pg_temp.tombstoned('workout_sessions', '0190a0b0-0000-7000-8000-000000000001'),
   'a tombstone answers only for its own table');
+
+select is(
+  pg_temp.affected(format($$ insert into measurements (id, profile_id, metric_code, category, value, unit, value_canonical,
+                                                       measured_at, local_date, source)
+                             values ('0190a0b0-0000-7000-8000-000000000001', %L, 'weight', 'body', 81, 'not-a-unit', 81,
+                                     '2026-12-01T07:00:00Z', '2026-12-01', 'manual') $$, current_setting('t.a'))),
+  0::bigint, 'a replay whose values would no longer pass the table''s checks is skipped, not quarantined');
 
 -------- Updates of rows that still exist are unchanged
 select pg_temp.put_weight('0190a0b0-0000-7000-8000-000000000002', current_setting('t.a')::uuid, 70);
