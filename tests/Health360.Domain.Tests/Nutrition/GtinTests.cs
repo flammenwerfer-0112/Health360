@@ -43,4 +43,30 @@ public class GtinTests
     [InlineData("012345650")]
     [InlineData("0123456a")]
     public void Anything_else_is_not_a_upc_e(string? code) => Assert.Null(Gtin.ExpandUpcE(code));
+    [Theory]
+    [InlineData("2000000000008")] // EAN-13, GS1 prefix 200: a store's own code within a region
+    [InlineData("212345678992")] // UPC-A number system 2 (GS1 prefix 021): a weighed item
+    [InlineData("412345678996")] // UPC-A number system 4 (GS1 prefix 041): within a company
+    [InlineData("0450000000003")] // GS1 prefix 045
+    [InlineData("0000000123457")] // GTIN-13 starting 0000000: company internal
+    [InlineData("20000004")] // GTIN-8 starting 2
+    [InlineData("00000000")] // GTIN-8 starting 0
+    public void Restricted_circulation_numbers_are_recognised(string code) =>
+        Assert.True(Gtin.IsRestrictedCirculation(Gtin.Normalize(code)!));
+
+    [Theory]
+    [InlineData("3017620422003")] // EAN-13, France
+    [InlineData("036000291452")] // UPC-A number system 0
+    [InlineData("4006381333931")] // EAN-13, Germany (prefix 400, not 040)
+    [InlineData("96385074")] // GTIN-8
+    [InlineData("50001125")] // GTIN-8, GS1-8 prefix 500
+    [InlineData("10036000291459")] // GTIN-14 with an indicator digit, of a UPC-A
+    public void Trade_item_numbers_are_not_restricted(string code) =>
+        Assert.False(Gtin.IsRestrictedCirculation(Gtin.Normalize(code)!));
+
+    [Theory]
+    [InlineData("036000291452")]
+    [InlineData("0003600029145a")]
+    public void Only_the_14_digit_form_is_accepted(string code) =>
+        Assert.Throws<ArgumentException>(() => Gtin.IsRestrictedCirculation(code));
 }

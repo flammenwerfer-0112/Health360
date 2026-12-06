@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using Health360.Contracts.Nutrition;
 using Health360.Domain.Nutrition;
 using Microsoft.Extensions.Options;
@@ -10,11 +9,9 @@ using Microsoft.Extensions.Options;
 namespace Health360.Server.Foods;
 
 /// <summary>Finds Open Food Facts products by barcode through its product API (v2).</summary>
-public sealed partial class OpenFoodFactsClient(IHttpClientFactory httpClientFactory, IOptions<OpenFoodFactsOptions> options, OpenFoodFactsUpstreamBudget budget)
+public sealed class OpenFoodFactsClient(IHttpClientFactory httpClientFactory, IOptions<OpenFoodFactsOptions> options, OpenFoodFactsUpstreamBudget budget)
 {
     public const string HttpClientName = "off";
-
-    private const double KilojoulesPerKilocalorie = 4.184;
 
     private const string Fields = "code,product_name,brands,quantity,product_quantity_unit,serving_quantity,serving_quantity_unit,serving_size,categories_tags,nutriments";
 
@@ -56,18 +53,28 @@ public sealed partial class OpenFoodFactsClient(IHttpClientFactory httpClientFac
             }
 
             var nutriments = product.Nutriments;
-            var energy = Amount(nutriments?.EnergyKcal) ?? Amount(nutriments?.EnergyKj) / KilojoulesPerKilocalorie;
+            var energy = OpenFoodFactsRules.EnergyKcal(nutriments?.EnergyKcal, nutriments?.EnergyKj);
+            var protein = OpenFoodFactsRules.Amount(nutriments?.Protein);
+            var carbohydrate = OpenFoodFactsRules.Amount(nutriments?.Carbohydrate);
+            var fat = OpenFoodFactsRules.Amount(nutriments?.Fat);
+            if (!OpenFoodFactsRules.IsPlausible(basis, energy, protein, carbohydrate, fat))
+            {
+                // Impossible values (kJ typed as kcal, say) read as not found, as the import skips them, so the app
+                // offers a label scan instead.
+                continue;
+            }
+
             return new BarcodeMatch(
                 BarcodeSource.OpenFoodFacts,
                 body.Code ?? form,
                 gtin14,
                 product.Name?.Trim() ?? "",
-                FirstBrand(product.Brands),
+                OpenFoodFactsRules.FirstBrand(product.Brands),
                 basis,
                 energy,
-                Amount(nutriments?.Protein),
-                Amount(nutriments?.Carbohydrate),
-                Amount(nutriments?.Fat),
+                protein,
+                carbohydrate,
+                fat,
                 ServingOf(product, basis));
         }
 
@@ -85,107 +92,13 @@ public sealed partial class OpenFoodFactsClient(IHttpClientFactory httpClientFac
         }
     }
 
-    /// <summary>
-    /// What a product's values are per 100 of. Open Food Facts names every column <c>_100g</c> and records no
-    /// per-100 ml marker on the product: by its convention a beverage's values are per 100 ml and any other food's
-    /// per 100 g, whatever the package is measured in (an olive oil sold by the litre is still per 100 g). So the
-    /// basis needs both signals to agree: a beverage (<c>en:beverages</c> among its categories) sold by volume is
-    /// volume, and any other food sold by mass is mass. Every other combination (a non-beverage sold by volume, a
-    /// beverage sold by mass, or no readable quantity) is unknown (null), never assumed, so the app offers a label
-    /// scan instead of values per the wrong basis.
-    /// </summary>
-    internal static FoodBasis? BasisOf(Product product)
-    {
-        var isBeverage = product.Categories?.Contains("en:beverages") == true;
-        return (QuantityBasis(product), isBeverage) switch
-        {
-            (FoodBasis.Volume, true) => FoodBasis.Volume,
-            (FoodBasis.Mass, false) => FoodBasis.Mass,
-            _ => null,
-        };
-    }
+    /// <summary>What a product's values are per 100 of (<see cref="OpenFoodFactsRules.Basis"/>), or null when unknown.</summary>
+    internal static FoodBasis? BasisOf(Product product) =>
+        OpenFoodFactsRules.Basis(product.Categories, product.QuantityUnit, product.Quantity);
 
-    /// <summary>
-    /// The serving size in g or ml of <paramref name="basis"/>, or null. Open Food Facts gives <c>serving_quantity</c>
-    /// in its own unit, which can differ from the product's basis (a drink with a serving recorded in g), so a serving
-    /// is kept only when its unit is known to agree: <c>serving_quantity_unit</c> when given, else the serving text
-    /// when it names only volume or only mass. Anything else is unknown, never assumed.
-    /// </summary>
-    internal static double? ServingOf(Product product, FoodBasis basis)
-    {
-        if (Amount(product.ServingQuantity) is not { } serving || serving <= 0)
-        {
-            return null;
-        }
-
-        var unit = product.ServingQuantityUnit?.Trim().ToLowerInvariant() switch
-        {
-            "g" => FoodBasis.Mass,
-            "ml" => FoodBasis.Volume,
-            null or "" => TextBasis(product.ServingSize),
-            _ => (FoodBasis?)null,
-        };
-        return unit == basis ? serving : null;
-    }
-
-    /// <summary>Volume or mass when the text names one and not the other; null otherwise.</summary>
-    private static FoodBasis? TextBasis(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return null;
-        }
-
-        // A fluid ounce names "oz" too, so it is taken out before looking for mass.
-        var volume = VolumeText().IsMatch(text);
-        var mass = MassText().IsMatch(VolumeText().Replace(text, " "));
-        return (volume, mass) switch
-        {
-            (true, false) => FoodBasis.Volume,
-            (false, true) => FoodBasis.Mass,
-            _ => null,
-        };
-    }
-
-    /// <summary>What the package is measured in, from its quantity unit or text; null when neither says.</summary>
-    private static FoodBasis? QuantityBasis(Product product)
-    {
-        var unit = product.QuantityUnit?.Trim().ToLowerInvariant();
-        if (unit is "ml" or "cl" or "dl" or "l")
-        {
-            return FoodBasis.Volume;
-        }
-
-        if (unit is "g" or "kg" or "mg" or "oz" or "lb")
-        {
-            return FoodBasis.Mass;
-        }
-
-        var quantity = product.Quantity;
-        if (string.IsNullOrWhiteSpace(quantity))
-        {
-            return null;
-        }
-
-        // Volume first: "fl oz" also contains "oz".
-        if (VolumeText().IsMatch(quantity))
-        {
-            return FoodBasis.Volume;
-        }
-
-        return MassText().IsMatch(quantity) ? FoodBasis.Mass : null;
-    }
-
-    private static double? Amount(double? value) => value is { } v && double.IsFinite(v) && v >= 0 ? v : null;
-
-    private static string? FirstBrand(string? brands) =>
-        brands?.Split(',', 2, StringSplitOptions.TrimEntries).FirstOrDefault(b => b.Length > 0);
-
-    [GeneratedRegex(@"(?<![a-z])(ml|cl|dl|l|litres?|liters?|fl\.?\s*oz)(?![a-z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex VolumeText();
-
-    [GeneratedRegex(@"(?<![a-z])(g|kg|mg|gr|grams?|oz|lbs?)(?![a-z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex MassText();
+    /// <summary>The serving size in g or ml of <paramref name="basis"/> (<see cref="OpenFoodFactsRules.Serving"/>), or null.</summary>
+    internal static double? ServingOf(Product product, FoodBasis basis) =>
+        OpenFoodFactsRules.Serving(product.ServingQuantity, product.ServingQuantityUnit, product.ServingSize, basis);
 
     internal sealed record ProductResponse(
         [property: JsonPropertyName("code")] string? Code,

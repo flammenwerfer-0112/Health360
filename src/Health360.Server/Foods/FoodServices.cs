@@ -31,6 +31,7 @@ public static class FoodServices
         services.AddHttpClient(OpenFoodFactsClient.HttpClientName).ConfigureHttpClient(http => http.Timeout = TimeSpan.FromSeconds(10));
         services.AddSingleton<OpenFoodFactsUpstreamBudget>();
         services.AddSingleton<OpenFoodFactsClient>();
+        services.AddSingleton<IOpenFoodFactsCatalogue, OpenFoodFactsCatalogue>();
 
         // Lookups share one USDA key, so each signed-in user gets a fixed number per hour. The limiter runs after
         // authorization, so only signed-in users reach it and "sub" is their id. The rejection status and body are

@@ -132,6 +132,7 @@ public sealed class BarcodeLookupTests : AppTestContext
 
         await LookUpAsync(cut, Upc);
         cut.WaitForAssertion(() => Assert.Contains("Open Food Facts couldn't be reached", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Empty(cut.FindAll("#off-attribution")); // no Open Food Facts data is shown
         Assert.Equal(["00036000291452"], off.Asked);
         Assert.Equal(["00036000291452"], usda.Asked);
 
@@ -140,6 +141,12 @@ public sealed class BarcodeLookupTests : AppTestContext
         await LookUpAsync(cut, Upc);
         cut.WaitForAssertion(() => Assert.Contains("Open Food Facts lists this as Tomato soup", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
         Assert.Equal(Upc, cut.Find("#new-food-barcode").GetAttribute("value"));
+        // Its data is shown with the attribution its licence asks for.
+        var attribution = cut.Find("#off-attribution");
+        Assert.Contains("Open Database License", attribution.TextContent, StringComparison.Ordinal);
+        Assert.Equal(
+            ["https://world.openfoodfacts.org", "https://opendatacommons.org/licenses/odbl/1-0/"],
+            attribution.QuerySelectorAll("a").Select(a => a.GetAttribute("href")));
 
         // A product listed without a name is still reported as listed.
         off.Answer = BarcodeStepResult.Found(new BarcodeMatch(
@@ -400,9 +407,13 @@ public sealed class BarcodeLookupTests : AppTestContext
         Assert.Contains("Open Food Facts couldn't be reached", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal);
         Assert.Equal(("Tomato soup", Upc, Text(40.1, "0.#")), (Value(cut, "#new-food-name"), Value(cut, "#new-food-barcode"), Value(cut, "#new-food-energy")));
         Assert.True(cut.Find("#new-food-serving").HasAttribute("checked"));
+        // Open Food Facts' values are still shown, so its attribution is too.
+        cut.Find("#off-attribution");
 
         await SubmitAsync(cut, "#save-food");
         cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
+        Assert.Empty(cut.FindAll("#off-attribution"));
+        Assert.Empty(cut.FindAll("#barcode-note"));
         Assert.Equal(Per100(40.123456), Assert.Single(await FoodLibrary.FindByBarcodeAsync(App.Database.Db, Upc, 5)).Energy100);
     }
 

@@ -493,6 +493,28 @@ Energy: most Foundation Foods give only the Atwater energies, which USDA compute
 
 **Re-importing** updates a food only when one of its values changed, leaves identical rows untouched, never deletes a food gone from the file (households' copies keep their own values), and records the release in `reference_datasets` per dataset (`usda-fdc-foundation`, `usda-fdc-sr-legacy`, `usda-fdc-survey`).
 
+## Open Food Facts import (step 1.3)
+
+Implemented in `tools/importers` (`OpenFoodFacts`, `OpenFoodFactsImporter`), with the product rules in `Health360.Domain` (`OpenFoodFactsRules`, `Gtin.IsRestrictedCirculation`) shared with the API's live lookup; tests in `tests/Health360.Importers.Tests` and `tests/Health360.Domain.Tests`. It reads the JSONL export from [openfoodfacts.org/data](https://world.openfoodfacts.org/data) (database under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), contents under the DbCL 1.0) and upserts catalogue foods (`household_id` null, `source` `open_food_facts`, `external_id` the product's `code` as stored, `barcode` its 14-digit GTIN form). Field meanings follow Open Food Facts' [product nutrition schema](https://openfoodfacts.github.io/documentation/docs/Product-Opener/schemas/schemas/product_nutrition/): `<nutrient>_100g` is the normalized value per 100 g, or per 100 ml for liquids, in grams for every weighed nutrient, kcal for `energy-kcal` and kJ for `energy`; the contributor's `_value` and `_unit` are not used, as the schema advises. Numbers given as strings are read; text that is no number, and negative or non-finite values, are unknown.
+
+**Basis** (`OpenFoodFactsRules.Basis`, the same rule as the live lookup): per 100 ml for a product in `en:beverages` whose quantity is a volume (`product_quantity_unit`, else the `quantity` text: l, cl, dl, ml, fl oz), per 100 g for any other product whose quantity is a mass (g, kg, mg, oz, lb); anything else is unknown and the product is skipped.
+
+**Values**: energy is `energy-kcal_100g`, else `energy_100g` / 4.184. Protein, carbohydrate and fat are `proteins_100g`, `carbohydrates_100g`, `fat_100g`. The other nutrients, from grams to the nutrient's unit (× 1,000 for mg, × 1,000,000 for µg, through decimal so 0.0428 g of sodium is stored as 42.8 mg):
+
+| Code | Open Food Facts nutriment |
+|---|---|
+| saturated_fat, trans_fat, fiber, sugars, added_sugars, sugar_alcohols | saturated-fat, trans-fat, fiber, sugars, added-sugars, polyols (g) |
+| cholesterol, sodium, calcium, iron, potassium, vitamin_c, thiamin, riboflavin, vitamin_b6, pantothenic_acid, phosphorus, magnesium, zinc, copper, manganese, caffeine | cholesterol, sodium, calcium, iron, potassium, vitamin-c, vitamin-b1, vitamin-b2, vitamin-b6, pantothenic-acid, phosphorus, magnesium, zinc, copper, manganese, caffeine (mg) |
+| vitamin_d, vitamin_b12, biotin, iodine, selenium, molybdenum | vitamin-d, vitamin-b12, biotin, iodine, selenium, molybdenum (µg) |
+
+Not imported: salt (sodium is), alcohol (given in % vol, not grams), and vitamins whose label measure differs between markets, so a value can't be put in the app's measure without knowing which the label used: vitamin A (µg RE on EU labels, RAE on US ones), vitamin E (α-TE or α-tocopherol), niacin (NE or preformed), folate (total or DFE) and vitamin K (K1, or K1 + K2). Choline is not imported.
+
+**Serving** (`OpenFoodFactsRules.Serving`): `serving_quantity` becomes a `1 serving` portion only when its unit agrees with the basis: `serving_quantity_unit` when given, else a `serving_size` text naming only volume or only mass; at most 100,000.
+
+**Skipped products**, counted by reason (the export has millions, so they aren't listed): a line that isn't a JSON object; `obsolete`; not sold in any `--country` given (`countries_tags`); a code that isn't a valid GTIN-8, -12, -13 or -14; a restricted circulation number (GS1 prefixes 020–029, 040–049 and 200–299, a GTIN-13 starting 0000000, or a GTIN-8 starting 0 or 2, per the [GS1 prefix list](https://www.gs1.org/prefixes): a store's or company's own code, such as a weighed item's, that names different products in different stores); no name, or one over 200 characters after spaces are collapsed; an unknown basis; no energy; energy over 900 kcal per 100 (100 g of fat at 9 kcal/g, the most a label can declare; usually kJ typed as kcal); more than 100 g of protein, carbohydrate or fat per 100 g, or 200 g per 100 ml; or a barcode already read in this file (the first product wins, whichever form its code was stored in). A weighed nutrient over 100 g per 100 g, or over 200 g per 100 ml (no food or drink is denser than 2 g/ml), is dropped from a product otherwise kept, and counted. The energy and macronutrient limits (`OpenFoodFactsRules.IsPlausible`) and the restricted circulation check apply to the API's live lookup too, which answers not found for such a product or code. The brand is the first of `brands`, left out when over 120 characters.
+
+**Re-importing** updates a product only when one of its values changed and leaves identical rows untouched. A food's basis can't change, so a product whose basis now reads differently is left as it was and counted. Products gone from the export are kept (households' copies point at them), and the export date and attribution notice are recorded in `reference_datasets` (`open-food-facts`).
+
 ## Label checks (step 1.3)
 
 `LabelChecks.Check` looks for misreads in values read from a Nutrition Facts label before the confirm screen. It only makes fields suspect for the user to check; it never changes or rejects them.

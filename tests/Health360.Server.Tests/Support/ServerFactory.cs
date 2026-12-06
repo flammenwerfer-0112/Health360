@@ -1,6 +1,7 @@
 using Health360.Server.Ai;
 using Health360.Server.Auth;
 using Health360.Server.Data;
+using Health360.Server.Foods;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -38,6 +39,12 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
     /// <summary>Replaces the consent check, which reads the database, when set.</summary>
     public IAiConsents? Consents { get; init; }
 
+    /// <summary>
+    /// The imported Open Food Facts catalogue, which reads the database: an empty fake unless a test adds products,
+    /// so barcode tests reach the recorded Open Food Facts responses.
+    /// </summary>
+    public FakeOpenFoodFactsCatalogue Catalogue { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -59,6 +66,7 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
                 services.Replace(ServiceDescriptor.Singleton(Database));
             }
 
+            services.Replace(ServiceDescriptor.Singleton<IOpenFoodFactsCatalogue>(Catalogue));
             if (Consents is not null)
             {
                 services.Replace(ServiceDescriptor.Singleton(Consents));

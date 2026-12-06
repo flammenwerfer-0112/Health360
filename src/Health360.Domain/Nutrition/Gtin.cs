@@ -68,4 +68,34 @@ public static class Gtin
         var upcA = code[0] + body + code[7];
         return Normalize(upcA) is null ? null : upcA;
     }
+
+    /// <summary>
+    /// True when <paramref name="gtin14"/> (the 14-digit form from <see cref="Normalize"/>) is a restricted circulation
+    /// number: a code a store or region assigns for itself, such as a variable-measure deli or produce label, which
+    /// different stores reuse for different products, so it doesn't name one product worldwide. Per the GS1 prefix
+    /// list (gs1.org/prefixes): GS1 prefixes 020–029 and 200–299 (within a geographic region) and 040–049 (within a
+    /// company), a GTIN-13 starting 0000000 (company internal), and a GTIN-8 starting 0 or 2. A 14-digit form starting
+    /// with six zeros is a GTIN-8, since GS1 leaves the GTIN-13 prefixes 0000001–0000099 unused to avoid that clash.
+    /// </summary>
+    public static bool IsRestrictedCirculation(string gtin14)
+    {
+        ArgumentNullException.ThrowIfNull(gtin14);
+        if (gtin14.Length != 14 || !gtin14.All(char.IsAsciiDigit))
+        {
+            throw new ArgumentException("Expected the 14-digit form of a GTIN.", nameof(gtin14));
+        }
+
+        if (gtin14.StartsWith("000000", StringComparison.Ordinal))
+        {
+            return gtin14[6] is '0' or '2';
+        }
+
+        if (gtin14.AsSpan(1).StartsWith("0000000"))
+        {
+            return true;
+        }
+
+        var prefix = int.Parse(gtin14.AsSpan(1, 3), System.Globalization.CultureInfo.InvariantCulture);
+        return prefix is (>= 20 and <= 29) or (>= 40 and <= 49) or (>= 200 and <= 299);
+    }
 }

@@ -32,7 +32,7 @@ Use current source, project files and `.github/workflows/ci.yml` to verify comma
 | `supabase/migrations`, `supabase/tests/database` | Database evolution, access policies and pgTAP tests |
 | `powersync` | Sync Streams and local service configuration |
 | `tools/drift` | Postgres publication versus `AppSchema` consistency check |
-| `tools/importers` | Reference-data imports (free-exercise-db, USDA FoodData Central) into system rows, keyed by `external_id` |
+| `tools/importers` | Reference-data imports (free-exercise-db, USDA FoodData Central, Open Food Facts) into system rows, keyed by `external_id` |
 | `evals` | AI evals against the live API (label OCR eval set, manifest, runner and scoring); not part of the default test run |
 | `tests` | Domain, UI, local database, server, drift and two-client sync tests |
 
