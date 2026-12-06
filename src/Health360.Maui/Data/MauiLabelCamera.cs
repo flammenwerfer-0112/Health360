@@ -1,5 +1,6 @@
 using BarcodeScanning;
 using Health360.UI.Data;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Graphics.Platform;
 #if ANDROID
 using Android.Hardware.Camera2;
@@ -18,14 +19,17 @@ namespace Health360.Maui.Data;
 /// the viewfinder, which the system camera (MediaPicker) can't draw. It uses the barcode scanner's camera
 /// (BarcodeScanning.Native.Maui, ADR 0004 and 0005), so it asks for a camera and its permission the same way.
 /// </summary>
-public sealed class MauiLabelCamera : ILabelCamera
+public sealed class MauiLabelCamera(ILogger<MauiLabelCamera> logger) : ILabelCamera
 {
+    private readonly ILogger<MauiLabelCamera> logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
     // Whether a camera is there is asked on each photo, so a webcam plugged in later is found.
     public bool IsAvailable => true;
 
-    public Task<LabelShot> TakeAsync() => MainThread.InvokeOnMainThreadAsync(TakeOnMainThreadAsync);
+    public Task<LabelShot> TakeAsync(CancellationToken cancellationToken) =>
+        MainThread.InvokeOnMainThreadAsync(() => TakeOnMainThreadAsync(cancellationToken));
 
-    private static async Task<LabelShot> TakeOnMainThreadAsync()
+    private async Task<LabelShot> TakeOnMainThreadAsync(CancellationToken cancellationToken)
     {
         if (await DeviceCamera.FacingAsync().ConfigureAwait(true) is not { } facing)
         {
@@ -42,8 +46,15 @@ public sealed class MauiLabelCamera : ILabelCamera
             return LabelShot.Cancelled;
         }
 
-        var page = new LabelCameraPage(facing);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return LabelShot.Cancelled;
+        }
+
+        var page = new LabelCameraPage(facing, logger);
         await navigation.PushModalAsync(page).ConfigureAwait(true);
+        // The scan was reset or left while the camera was open (or as it opened): close it, without a photo.
+        using var closing = cancellationToken.Register(() => MainThread.BeginInvokeOnMainThread(page.Cancel));
         return await page.Result.ConfigureAwait(true) is { } jpeg ? LabelShot.Taken(jpeg) : LabelShot.Cancelled;
     }
 }

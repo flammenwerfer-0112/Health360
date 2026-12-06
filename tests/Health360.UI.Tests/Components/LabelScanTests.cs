@@ -402,6 +402,27 @@ public sealed class LabelScanTests : AppTestContext
     }
 
     [Fact]
+    public async Task Leaving_the_tab_closes_an_open_in_app_camera_and_drops_its_photo()
+    {
+        await AllowAsync();
+        App.LabelCamera.IsAvailable = true;
+        App.LabelCamera.Gate = new TaskCompletionSource();
+        var cut = await FoodAsync();
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#label-take"), Wait);
+        var taking = ClickAsync(cut, "#label-take");
+        await UntilAsync(() => App.LabelCamera.Shots == 1);
+        Assert.False(App.LabelCamera.LastToken.IsCancellationRequested);
+
+        await cut.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo("settings"));
+        cut.WaitForAssertion(() => Assert.Equal("Settings", cut.Find("h1").TextContent), Wait);
+
+        Assert.True(App.LabelCamera.LastToken.IsCancellationRequested);
+        await taking;
+        Assert.Empty(App.Labels.Photos);
+    }
+
+    [Fact]
     public async Task Cancelling_while_reading_drops_the_answer()
     {
         App.Labels.Gate = new TaskCompletionSource();

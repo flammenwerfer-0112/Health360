@@ -178,6 +178,9 @@
     // Bumped on every reset, so a read that finishes after the member moved on (or another profile signed in) is dropped.
     private int generation;
 
+    // Closes the in-app camera when the scan is reset or the page is left, so it isn't left open over the app.
+    private CancellationTokenSource? cameraCancel;
+
     // Cancels the read in flight when the scan is reset or the page is left, so the photo stops being sent.
     private CancellationTokenSource? readCancel;
 
@@ -218,6 +221,7 @@
     {
         generation++;
         CancelRead();
+        CancelCamera();
         stage = Stage.Idle;
         working = false;
         photo = null;
@@ -280,8 +284,10 @@
         LabelShot shot;
         try
         {
+            CancelCamera();
+            cameraCancel = new CancellationTokenSource();
             shot = take && Camera.IsAvailable
-                ? await Camera.TakeAsync()
+                ? await Camera.TakeAsync(cameraCancel.Token)
                 : (take ? await Capture.TakeAsync() : await Capture.PickAsync()) is { } captured ? LabelShot.Taken(captured.Photo) : LabelShot.Cancelled;
         }
         catch (Exception x) when (x is not OperationCanceledException)
@@ -472,6 +478,13 @@
 
     private static void Log(ILogger logger, string what, string error) => FailedMessage(logger, what, error, null);
 
+    private void CancelCamera()
+    {
+        if (cameraCancel is null) return;
+        cameraCancel.Cancel();
+        cameraCancel = null;
+    }
+
     private void CancelRead()
     {
         if (readCancel is null) return;
@@ -486,6 +499,7 @@
         // Whatever is still running (a read, the camera) finds the scan gone; the photo is let go.
         generation++;
         CancelRead();
+        CancelCamera();
         photo = null;
         reading = null;
     }
