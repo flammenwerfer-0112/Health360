@@ -129,7 +129,6 @@ public sealed class SyncStateTests : IAsyncLifetime
         Assert.Equal(1, await Uploads.FailedUploadCountAsync(app.Database.Db));
     }
 
-    /// <summary>Applies a status event as PowerSync's own listener does, standing in for one the SDK applies late.</summary>
     /// <summary>A clock whose timers never fire, so the pending-count poll runs only once, at start.</summary>
     private sealed class FrozenClock : TimeProvider
     {
@@ -147,6 +146,7 @@ public sealed class SyncStateTests : IAsyncLifetime
         }
     }
 
+    /// <summary>Applies a status event as PowerSync's own listener does, standing in for one the SDK applies late.</summary>
     private sealed class LeftoverStatusDatabase(PowerSyncDatabaseOptions options) : PowerSyncDatabase(options)
     {
         public void ApplyLeftover(SyncStatus status)
