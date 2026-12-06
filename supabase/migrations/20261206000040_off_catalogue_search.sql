@@ -7,6 +7,13 @@
 -- search_catalogue_foods (20261108000002) with the same signature, matching and ranking, leaving Open Food Facts rows
 -- out. That keeps crowd-sourced rows out of search results and keeps an unindexed scan over an import of up to millions
 -- of products off the search path. Grants on the function are kept by create or replace.
+--
+-- Leaving the rows out of the results isn't enough once millions are imported: the filter alone would still scan
+-- them. foods_catalogue_search_idx covers only the rows search can return (catalogue, not Open Food Facts), and its
+-- predicate is the function's own, so the planner can read the USDA rows through it without visiting the imported
+-- ones.
+create index foods_catalogue_search_idx on public.foods (name)
+  where household_id is null and source <> 'open_food_facts';
 
 create or replace function public.search_catalogue_foods(query text, max_results integer default 20)
 returns table (

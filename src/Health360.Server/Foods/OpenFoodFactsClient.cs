@@ -54,6 +54,16 @@ public sealed class OpenFoodFactsClient(IHttpClientFactory httpClientFactory, IO
 
             var nutriments = product.Nutriments;
             var energy = OpenFoodFactsRules.EnergyKcal(nutriments?.EnergyKcal, nutriments?.EnergyKj);
+            var protein = OpenFoodFactsRules.Amount(nutriments?.Protein);
+            var carbohydrate = OpenFoodFactsRules.Amount(nutriments?.Carbohydrate);
+            var fat = OpenFoodFactsRules.Amount(nutriments?.Fat);
+            if (!OpenFoodFactsRules.IsPlausible(basis, energy, protein, carbohydrate, fat))
+            {
+                // Impossible values (kJ typed as kcal, say) read as not found, as the import skips them, so the app
+                // offers a label scan instead.
+                continue;
+            }
+
             return new BarcodeMatch(
                 BarcodeSource.OpenFoodFacts,
                 body.Code ?? form,
@@ -62,9 +72,9 @@ public sealed class OpenFoodFactsClient(IHttpClientFactory httpClientFactory, IO
                 OpenFoodFactsRules.FirstBrand(product.Brands),
                 basis,
                 energy,
-                OpenFoodFactsRules.Amount(nutriments?.Protein),
-                OpenFoodFactsRules.Amount(nutriments?.Carbohydrate),
-                OpenFoodFactsRules.Amount(nutriments?.Fat),
+                protein,
+                carbohydrate,
+                fat,
                 ServingOf(product, basis));
         }
 

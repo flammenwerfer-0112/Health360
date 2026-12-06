@@ -374,4 +374,32 @@ public sealed class BarcodeOpenFoodFactsTests
         Assert.Empty(factory.Catalogue.Asked);
         Assert.Empty(stub.Paths);
     }
+    [Theory]
+    [InlineData("""{"product_name":"Cookies","quantity":"300 g","nutriments":{"energy-kcal_100g":969,"fat_100g":40}}""")] // per-serving values scaled wrongly
+    [InlineData("""{"product_name":"Oats","quantity":"1 kg","nutriments":{"energy-kcal_100g":380,"carbohydrates_100g":160}}""")]
+    public async Task A_product_with_impossible_values_reads_as_not_found(string product)
+    {
+        await using var factory = new ServerFactory();
+        using var client = Authorized(Create(factory, ProductJson(product)));
+
+        using var response = await client.GetAsync("/foods/barcode/3017620422003/off", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("2000000000008")] // EAN-13 prefix 200: a store's own code
+    [InlineData("212345678992")] // UPC-A number system 2: a weighed item
+    public async Task A_restricted_circulation_code_is_not_found_without_asking_the_catalogue_or_open_food_facts(string code)
+    {
+        await using var factory = new ServerFactory();
+        var stub = new Stub(HttpStatusCode.OK, Found);
+        using var client = Authorized(Create(factory, stub));
+
+        using var response = await client.GetAsync($"/foods/barcode/{code}/off", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(factory.Catalogue.Asked);
+        Assert.Empty(stub.Paths);
+    }
 }

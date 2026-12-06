@@ -88,8 +88,8 @@ public static partial class OpenFoodFacts
     private const int MaxBrandLength = 120;
     private const double MaxPortionAmount = 100000;
 
-    /// <summary>The most energy 100 g or 100 ml can declare: 100 g of fat at the label factor of 9 kcal/g.</summary>
-    private const double MaxEnergy100 = 900;
+    /// <summary>The most grams of one nutrient 100 ml can hold: no food or drink is denser than 2 g/ml.</summary>
+    private const double MaxWeighed100Ml = 200;
 
     private const decimal Milligrams = 1_000m;
     private const decimal Micrograms = 1_000_000m;
@@ -193,8 +193,8 @@ public static partial class OpenFoodFacts
     /// a filtered country, a code that isn't a valid GTIN or is a restricted circulation number (a store's own code,
     /// such as a weighed deli item, which other stores reuse), no name or one over 200 characters, an unknown basis
     /// (<see cref="OpenFoodFactsRules.Basis"/>), no energy or more than 900 kcal per 100, or more than 100 g of
-    /// protein, carbohydrate or fat per 100 g. A weighed nutrient over 100 g per 100 g is dropped from a product
-    /// otherwise kept, and counted.
+    /// protein, carbohydrate or fat per 100 g (<see cref="OpenFoodFactsRules.IsPlausible"/>). A weighed nutrient over
+    /// 100 g per 100 g, or 200 g per 100 ml, is dropped from a product otherwise kept, and counted.
     /// </summary>
     internal static OpenFoodFactsFood? Map(string line, OpenFoodFactsFilter filter, OpenFoodFactsTally tally, out string? reason)
     {
@@ -259,18 +259,12 @@ public static partial class OpenFoodFacts
             return null;
         }
 
-        if (energy > MaxEnergy100)
-        {
-            reason = "energy over 900 kcal per 100";
-            return null;
-        }
-
         var protein = OpenFoodFactsRules.Amount(n?.Number("proteins_100g"));
         var carbohydrate = OpenFoodFactsRules.Amount(n?.Number("carbohydrates_100g"));
         var fat = OpenFoodFactsRules.Amount(n?.Number("fat_100g"));
-        if (basis == FoodBasis.Mass && (protein > 100 || carbohydrate > 100 || fat > 100))
+        if (!OpenFoodFactsRules.IsPlausible(basis, energy, protein, carbohydrate, fat))
         {
-            reason = "macronutrient over 100 g per 100 g";
+            reason = energy > OpenFoodFactsRules.MaxEnergy100 ? "energy over 900 kcal per 100" : "macronutrient over 100 g per 100 g";
             return null;
         }
 
@@ -282,13 +276,14 @@ public static partial class OpenFoodFacts
                 continue;
             }
 
-            if (basis == FoodBasis.Mass && grams > 100)
+            // 100 g can't hold more than 100 g of anything; 100 ml of a food no denser than 2 g/ml, not more than 200.
+            if (grams > (basis == FoodBasis.Mass ? 100 : MaxWeighed100Ml) || Scale(grams, factor) is not { } amount)
             {
                 tally.NutrientsDropped++;
                 continue;
             }
 
-            nutrients[nutrient.Code] = Scale(grams, factor);
+            nutrients[nutrient.Code] = amount;
         }
 
         var serving = OpenFoodFactsRules.Serving(product.ServingQuantity, product.ServingQuantityUnit, product.ServingSize, basis);
@@ -310,9 +305,9 @@ public static partial class OpenFoodFacts
 
     /// <summary>
     /// Grams in the nutrient's unit, through decimal so an exact factor gives the decimal answer (0.0024 g of sodium
-    /// is 2.4 mg, not 2.4000000000000004). A value too large for decimal is kept in double.
+    /// is 2.4 mg, not 2.4000000000000004). Callers pass at most 200 g, so the result always fits; anything else is null.
     /// </summary>
-    private static double Scale(double grams, decimal factor)
+    private static double? Scale(double grams, decimal factor)
     {
         if (factor == 1m)
         {
@@ -321,11 +316,12 @@ public static partial class OpenFoodFacts
 
         try
         {
-            return (double)((decimal)grams * factor);
+            var scaled = (double)((decimal)grams * factor);
+            return double.IsFinite(scaled) ? scaled : null;
         }
         catch (OverflowException)
         {
-            return grams * (double)factor;
+            return null;
         }
     }
 

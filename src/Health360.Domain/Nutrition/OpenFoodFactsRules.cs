@@ -59,6 +59,18 @@ public static partial class OpenFoodFactsRules
     public static double? EnergyKcal(double? kcal, double? kilojoules) =>
         Amount(kcal) ?? Amount(kilojoules) / KilojoulesPerKilocalorie;
 
+    /// <summary>The most energy 100 g or 100 ml can declare: 100 g of fat at the label factor of 9 kcal/g.</summary>
+    public const double MaxEnergy100 = 900;
+
+    /// <summary>
+    /// Whether a product's values are possible at all, or a data-entry error: energy over 900 kcal per 100 (usually kJ
+    /// typed as kcal, or per-serving values scaled by the wrong amount), or more than 100 g of protein, carbohydrate
+    /// or fat in 100 g. Both the live lookup and the import treat a product that fails as not found.
+    /// </summary>
+    public static bool IsPlausible(FoodBasis basis, double? energy, double? protein, double? carbohydrate, double? fat) =>
+        !(energy > MaxEnergy100)
+        && (basis != FoodBasis.Mass || !(protein > 100 || carbohydrate > 100 || fat > 100));
+
     /// <summary>A finite, non-negative amount, or null.</summary>
     public static double? Amount(double? value) => value is { } v && double.IsFinite(v) && v >= 0 ? v : null;
 

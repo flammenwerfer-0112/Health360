@@ -48,4 +48,14 @@ public class OpenFoodFactsRulesTests
     [InlineData(null, null)]
     public void The_first_brand_is_kept(string? brands, string? expected) =>
         Assert.Equal(expected, OpenFoodFactsRules.FirstBrand(brands));
+    [Theory]
+    [InlineData(FoodBasis.Mass, 900d, 0d, 0d, 100d, true)] // pure fat: the most a label can declare
+    [InlineData(FoodBasis.Mass, null, null, null, null, true)] // unknown values aren't impossible
+    [InlineData(FoodBasis.Mass, 900.5, null, null, null, false)]
+    [InlineData(FoodBasis.Volume, 969d, null, null, null, false)]
+    [InlineData(FoodBasis.Mass, 400d, 100.1, null, null, false)]
+    [InlineData(FoodBasis.Mass, 400d, null, 120d, null, false)]
+    [InlineData(FoodBasis.Volume, 400d, null, 120d, null, true)] // 100 ml of a syrup can hold more than 100 g
+    public void Impossible_values_are_implausible(FoodBasis basis, double? energy, double? protein, double? carbohydrate, double? fat, bool expected) =>
+        Assert.Equal(expected, OpenFoodFactsRules.IsPlausible(basis, energy, protein, carbohydrate, fat));
 }

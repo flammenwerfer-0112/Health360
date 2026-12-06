@@ -151,4 +151,16 @@ public class OpenFoodFactsTests
         Assert.Equal(text, fromGzip.ReadToEnd());
         Assert.Equal(text, fromPlain.ReadToEnd());
     }
+    [Fact]
+    public void A_drinks_weighed_nutrient_that_cannot_fit_in_100_ml_is_dropped_not_overflowed()
+    {
+        var tally = new OpenFoodFactsTally();
+        var foods = ReadLines(
+            ["""{"code":"5449000000996","product_name":"Drink","quantity":"500 ml","categories_tags":["en:beverages"],"nutriments":{"energy-kcal_100g":100,"sodium_100g":1e300,"potassium_100g":250,"calcium_100g":0.12}}"""],
+            tally);
+
+        var drink = Assert.Single(foods);
+        Assert.Equal(new Dictionary<string, double> { ["calcium"] = 120 }, drink.Nutrients100);
+        Assert.Equal(2, tally.NutrientsDropped);
+    }
 }

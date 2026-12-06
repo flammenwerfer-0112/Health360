@@ -25,8 +25,10 @@ public static class FoodEndpoints
     private static readonly Action<ILogger, System.Net.HttpStatusCode?, Exception?> LogOffFailure =
         LoggerMessage.Define<System.Net.HttpStatusCode?>(LogLevel.Warning, new EventId(2, "OpenFoodFactsLookupFailed"), "Open Food Facts barcode lookup failed with status {Status}.");
 
-    private static readonly Action<ILogger, string, Exception?> LogCatalogueFailure =
-        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(3, "OpenFoodFactsCatalogueFailed"), "Open Food Facts catalogue read failed ({Error}); asking Open Food Facts.");
+    private static readonly Action<ILogger, string, string?, Exception?> LogCatalogueFailure =
+        LoggerMessage.Define<string, string?>(
+            LogLevel.Warning, new EventId(3, "OpenFoodFactsCatalogueFailed"),
+            "Open Food Facts catalogue read failed ({Error}, SQLSTATE {SqlState}); asking Open Food Facts.");
 
     private static async Task<IResult> OpenFoodFactsAsync(
         string code,
@@ -42,6 +44,13 @@ public static class FoodEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["Not a valid barcode."] });
         }
 
+        // A store's or company's own code (a weighed deli item, say) names different products in different stores, so
+        // Open Food Facts' entry for it may be anyone's. The import leaves these codes out, and so does the live step.
+        if (Gtin.IsRestrictedCirculation(gtin))
+        {
+            return Results.NotFound();
+        }
+
         try
         {
             if (await catalogue.FindAsync(user, gtin, cancellationToken).ConfigureAwait(false) is { } imported)
@@ -52,8 +61,8 @@ public static class FoodEndpoints
         catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
         {
             // A catalogue that can't be read is no reason to fail the lookup: the live API may still answer. The
-            // exception's type only: its message can quote the query's parameters.
-            LogCatalogueFailure(logger, ex.GetType().Name, null);
+            // exception's type and SQLSTATE only: its message can quote the query's parameters.
+            LogCatalogueFailure(logger, ex.GetType().Name, (ex as PostgresException)?.SqlState, null);
         }
 
         try
