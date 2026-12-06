@@ -92,6 +92,11 @@ public sealed class CommandTests : IDisposable
         Assert.Equal(1, await Run("add", inbox.Path));
         Assert.Contains("no longer matches", error.ToString(), StringComparison.Ordinal);
         Assert.Equal("changed", File.ReadAllText(photo));
+
+        // A folder where the photo should be is refused, not a crash.
+        File.Delete(photo);
+        Directory.CreateDirectory(photo);
+        Assert.Equal(1, await Run("add", inbox.Path));
     }
 
     [Fact]

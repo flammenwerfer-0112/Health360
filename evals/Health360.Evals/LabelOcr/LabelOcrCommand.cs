@@ -119,13 +119,13 @@ public static class LabelOcrCommand
                 if (cases[at].Sha256 == sha)
                 {
                     var listed = Path.Combine(folder, cases[at].Photo);
-                    if (!File.Exists(listed) && !EvalSet.IsLink(listed) && cases[at].Photo == EvalSet.PhotoPath(id))
+                    if (!File.Exists(listed) && !Directory.Exists(listed) && !EvalSet.IsLink(listed) && cases[at].Photo == EvalSet.PhotoPath(id))
                     {
                         // The manifest lists this exact photo but the file is gone: put it back.
                         File.WriteAllBytes(listed, jpeg);
                         output.WriteLine($"{id}: already in the set; its missing photo was restored.");
                     }
-                    else if (EvalSet.IsLink(listed) || EvalPhotos.Sha256(File.ReadAllBytes(listed)) != sha)
+                    else if (!File.Exists(listed) || EvalSet.IsLink(listed) || EvalPhotos.Sha256(File.ReadAllBytes(listed)) != sha)
                     {
                         error.WriteLine($"{Path.GetFileName(file)}: {cases[at].Photo} no longer matches the manifest and was left alone. Check what changed it, move it away, then add again.");
                         failed++;
