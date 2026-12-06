@@ -81,18 +81,29 @@ public sealed class EvalSetTests
     }
 
     [Fact]
-    public void A_null_case_and_a_photo_missing_from_the_manifest_are_reported()
+    public void A_null_case_is_refused_and_a_photo_missing_from_the_manifest_is_reported()
     {
         using var dir = new TempDir();
         Directory.CreateDirectory(Path.Combine(dir.Path, "photos"));
         File.WriteAllBytes(Path.Combine(dir.Path, "photos", "stray.jpg"), TestJpegs.WithGps());
         File.WriteAllText(Path.Combine(dir.Path, "photos", ".gitkeep"), "");
+        Directory.CreateDirectory(Path.Combine(dir.Path, "photos", "nested"));
+        File.WriteAllBytes(Path.Combine(dir.Path, "photos", "nested", "deep.jpg"), TestJpegs.WithGps());
         var path = Path.Combine(dir.Path, "manifest.json");
         File.WriteAllText(path, """{"version":1,"cases":[null]}""");
 
+        var refused = Assert.Throws<EvalSetException>(() => EvalSet.Load(path));
+        Assert.Contains("null entry", refused.Message, StringComparison.Ordinal);
+
+        File.WriteAllText(path, """{"version":1,"cases":[]}""");
         var problems = EvalSet.Problems(EvalSet.Load(path), dir.Path);
 
-        Assert.Equal(["cases holds a null entry.", "photos/stray.jpg isn't in the manifest. Add photos with the 'add' command, which strips them."], problems);
+        Assert.Equal(
+            [
+                "photos/nested/deep.jpg isn't in the manifest. Add photos with the 'add' command, which strips them.",
+                "photos/stray.jpg isn't in the manifest. Add photos with the 'add' command, which strips them.",
+            ],
+            problems);
     }
 
     [Fact]

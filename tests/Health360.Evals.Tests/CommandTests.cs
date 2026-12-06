@@ -55,6 +55,16 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_command_refuses_a_manifest_with_a_null_case_instead_of_crashing()
+    {
+        File.WriteAllText(Manifest, """{"version":1,"cases":[null]}""");
+
+        Assert.Equal(2, await Run("check"));
+        Assert.Equal(2, await Run("add", inbox.Path));
+        Assert.Contains("null entry", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Check_requires_fifty_verified_photos_for_the_exit_criterion()
     {
         Assert.Equal(0, await Run("check"));

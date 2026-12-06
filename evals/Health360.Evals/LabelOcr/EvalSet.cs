@@ -73,8 +73,12 @@ public static partial class EvalSet
     {
         try
         {
-            return JsonSerializer.Deserialize<EvalManifest>(File.ReadAllText(path), Json)
+            var manifest = JsonSerializer.Deserialize<EvalManifest>(File.ReadAllText(path), Json)
                 ?? throw new EvalSetException($"{path} is empty.");
+            // The deserializer doesn't enforce element nullability, so refuse a null entry here, before any command reads it.
+            return manifest.Cases.Any(c => c is null)
+                ? throw new EvalSetException($"{path} is not a valid manifest: cases holds a null entry.")
+                : manifest;
         }
         catch (JsonException e)
         {
@@ -82,8 +86,15 @@ public static partial class EvalSet
         }
     }
 
-    public static void Save(string path, EvalManifest manifest) =>
-        File.WriteAllText(path, JsonSerializer.Serialize(manifest, Json) + "\n");
+    /// <summary>Writes the manifest to a temporary file and moves it into place, so an interrupted save leaves the old manifest whole.</summary>
+    /// <param name="path">The manifest path.</param>
+    /// <param name="manifest">The manifest to save.</param>
+    public static void Save(string path, EvalManifest manifest)
+    {
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(manifest, Json) + "\n");
+        File.Move(temp, path, overwrite: true);
+    }
 
     /// <summary>
     /// What is wrong with the manifest, or nothing. With <paramref name="folder"/>, each photo is also checked: present,
@@ -102,13 +113,6 @@ public static partial class EvalSet
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in manifest.Cases)
         {
-            // The deserializer doesn't enforce element nullability, so a null entry arrives here.
-            if (c is null)
-            {
-                problems.Add("cases holds a null entry.");
-                continue;
-            }
-
             var at = $"case '{c.Id}'";
             if (!IdPattern().IsMatch(c.Id))
             {
@@ -165,12 +169,13 @@ public static partial class EvalSet
         // A photo not listed in the manifest was never checked for metadata, so it may not sit in the folder.
         if (folder is not null && Directory.Exists(Path.Combine(folder, "photos")))
         {
-            var listed = manifest.Cases.Where(c => c is not null).Select(c => Path.GetFullPath(Path.Combine(folder, c.Photo))).ToHashSet(StringComparer.Ordinal);
-            foreach (var file in Directory.EnumerateFiles(Path.Combine(folder, "photos")).Order(StringComparer.Ordinal))
+            var listed = manifest.Cases.Select(c => Path.GetFullPath(Path.Combine(folder, c.Photo))).ToHashSet(StringComparer.Ordinal);
+            var photos = Path.Combine(folder, "photos");
+            foreach (var file in Directory.EnumerateFiles(photos, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
             {
-                if (Path.GetFileName(file) != ".gitkeep" && !listed.Contains(Path.GetFullPath(file)))
+                if (Path.GetRelativePath(photos, file) != ".gitkeep" && !listed.Contains(Path.GetFullPath(file)))
                 {
-                    problems.Add($"photos/{Path.GetFileName(file)} isn't in the manifest. Add photos with the 'add' command, which strips them.");
+                    problems.Add($"photos/{Path.GetRelativePath(photos, file).Replace('\\', '/')} isn't in the manifest. Add photos with the 'add' command, which strips them.");
                 }
             }
         }
