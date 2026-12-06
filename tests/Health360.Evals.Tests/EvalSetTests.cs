@@ -107,6 +107,33 @@ public sealed class EvalSetTests
     }
 
     [Fact]
+    public void A_linked_folder_is_reported_instead_of_followed()
+    {
+        using var dir = new TempDir();
+        Directory.CreateDirectory(Path.Combine(dir.Path, "photos"));
+        // A link back to the set's own folder would loop forever if the check followed it.
+        Directory.CreateSymbolicLink(Path.Combine(dir.Path, "photos", "loop"), dir.Path);
+        var path = Path.Combine(dir.Path, "manifest.json");
+        File.WriteAllText(path, """{"version":1,"cases":[]}""");
+
+        var problems = EvalSet.Problems(EvalSet.Load(path), dir.Path);
+
+        Assert.Equal(["photos/loop is a link. The photos folder holds only photos the 'add' command wrote."], problems);
+    }
+
+    [Fact]
+    public void Saving_leaves_no_temporary_file_behind()
+    {
+        using var dir = new TempDir();
+        var path = Path.Combine(dir.Path, "manifest.json");
+
+        EvalSet.Save(path, new EvalManifest(1, []));
+        EvalSet.Save(path, new EvalManifest(1, []));
+
+        Assert.Equal(["manifest.json"], Directory.EnumerateFiles(dir.Path).Select(Path.GetFileName));
+    }
+
+    [Fact]
     public void Prepare_strips_the_location_and_refuses_sideways_or_oversized_photos()
     {
         var stripped = EvalPhotos.Prepare(TestJpegs.WithGps(), out var problem);

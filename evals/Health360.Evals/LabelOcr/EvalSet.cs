@@ -91,9 +91,17 @@ public static partial class EvalSet
     /// <param name="manifest">The manifest to save.</param>
     public static void Save(string path, EvalManifest manifest)
     {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(manifest, Json) + "\n");
-        File.Move(temp, path, overwrite: true);
+        // A unique name per save, so two saves never move each other's temporary file.
+        var temp = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(manifest, Json) + "\n");
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
     }
 
     /// <summary>
@@ -171,13 +179,31 @@ public static partial class EvalSet
         {
             var listed = manifest.Cases.Select(c => Path.GetFullPath(Path.Combine(folder, c.Photo))).ToHashSet(StringComparer.Ordinal);
             var photos = Path.Combine(folder, "photos");
-            foreach (var file in Directory.EnumerateFiles(photos, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+            var pending = new Stack<string>([photos]);
+            var found = new List<string>();
+            // Walk by hand rather than recurse with the framework, which follows directory links and can loop on a cycle.
+            while (pending.TryPop(out var dir))
             {
-                if (Path.GetRelativePath(photos, file) != ".gitkeep" && !listed.Contains(Path.GetFullPath(file)))
+                foreach (var entry in Directory.EnumerateFileSystemEntries(dir))
                 {
-                    problems.Add($"photos/{Path.GetRelativePath(photos, file).Replace('\\', '/')} isn't in the manifest. Add photos with the 'add' command, which strips them.");
+                    var info = new FileInfo(entry);
+                    var relative = $"photos/{Path.GetRelativePath(photos, entry).Replace('\\', '/')}";
+                    if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        found.Add($"{relative} is a link. The photos folder holds only photos the 'add' command wrote.");
+                    }
+                    else if (info.Attributes.HasFlag(FileAttributes.Directory))
+                    {
+                        pending.Push(entry);
+                    }
+                    else if (relative != "photos/.gitkeep" && !listed.Contains(Path.GetFullPath(entry)))
+                    {
+                        found.Add($"{relative} isn't in the manifest. Add photos with the 'add' command, which strips them.");
+                    }
                 }
             }
+
+            problems.AddRange(found.Order(StringComparer.Ordinal));
         }
 
         return problems;
