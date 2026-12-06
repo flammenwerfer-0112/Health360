@@ -131,7 +131,7 @@ public static class LabelOcrCommand
             if (File.Exists(destination) || EvalSet.IsLink(destination))
             {
                 // A file the manifest doesn't list (or a link) already sits there; don't write through or over it.
-                error.WriteLine($"{Path.GetFileName(file)}: {EvalSet.PhotoPath(id)} already exists but isn't in the manifest. Remove it and add again.");
+                error.WriteLine($"{Path.GetFileName(file)}: {EvalSet.PhotoPath(id)} already exists but isn't in the manifest, so it was left alone. Check whose file it is; to add this photo, rename it or move that file away.");
                 failed++;
                 continue;
             }

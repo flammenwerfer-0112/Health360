@@ -186,9 +186,17 @@ public static partial class EvalSet
                 }
             }
 
-            if (folder is not null && c.Photo == PhotoPath(c.Id))
+            // Open the photo only when its path is a plain file inside the set: a valid id, the expected path, and no link.
+            if (folder is not null && IdPattern().IsMatch(c.Id) && c.Photo == PhotoPath(c.Id))
             {
-                problems.AddRange(PhotoProblems(folder, c).Select(p => $"{at}: {p}"));
+                if (IsLink(Path.Combine(folder, c.Photo)))
+                {
+                    problems.Add($"{at}: {c.Photo} is a link. The photos folder holds only photos the 'add' command wrote.");
+                }
+                else
+                {
+                    problems.AddRange(PhotoProblems(folder, c).Select(p => $"{at}: {p}"));
+                }
             }
         }
 
