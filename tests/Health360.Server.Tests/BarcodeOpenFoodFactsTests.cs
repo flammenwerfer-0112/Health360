@@ -315,4 +315,63 @@ public sealed class BarcodeOpenFoodFactsTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+    [Fact]
+    public async Task An_imported_product_is_answered_from_the_catalogue_without_asking_open_food_facts()
+    {
+        await using var factory = new ServerFactory();
+        var imported = new BarcodeMatch(BarcodeSource.OpenFoodFacts, "0036000291452", "00036000291452", "Imported", "Brand", Health360.Domain.Nutrition.FoodBasis.Volume, 42, 1, 10, 0, 330);
+        factory.Catalogue.Products["00036000291452"] = imported;
+        var stub = new Stub(HttpStatusCode.OK, Found);
+        using var client = Authorized(Create(factory, stub));
+
+        var match = await client.GetFromJsonAsync<BarcodeMatch>("/foods/barcode/036000291452/off", TestContext.Current.CancellationToken);
+
+        Assert.Equal(imported, match);
+        Assert.Empty(stub.Paths);
+        Assert.Equal([(UserA, "00036000291452")], factory.Catalogue.Asked);
+    }
+
+    [Fact]
+    public async Task A_product_the_catalogue_lacks_is_asked_of_open_food_facts()
+    {
+        await using var factory = new ServerFactory();
+        var stub = new Stub(HttpStatusCode.OK, Found);
+        using var client = Authorized(Create(factory, stub));
+
+        var match = await client.GetFromJsonAsync<BarcodeMatch>("/foods/barcode/3017620422003/off", TestContext.Current.CancellationToken);
+
+        Assert.Equal("Nutella", match!.Name);
+        Assert.Single(factory.Catalogue.Asked);
+        Assert.Single(stub.Paths);
+    }
+
+    [Fact]
+    public async Task A_catalogue_that_cannot_be_read_falls_back_to_open_food_facts_and_logs_no_message()
+    {
+        await using var factory = new ServerFactory();
+        factory.Catalogue.Throws = new Npgsql.NpgsqlException("could not connect: 03017620422003");
+        var stub = new Stub(HttpStatusCode.OK, Found);
+        using var client = Authorized(Create(factory, stub));
+
+        var match = await client.GetFromJsonAsync<BarcodeMatch>("/foods/barcode/3017620422003/off", TestContext.Current.CancellationToken);
+
+        Assert.Equal("Nutella", match!.Name);
+        Assert.Single(stub.Paths);
+        Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains("could not connect", StringComparison.Ordinal));
+        Assert.Contains(factory.Logs.Messages, m => m.Contains("NpgsqlException", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_invalid_code_reaches_neither_the_catalogue_nor_open_food_facts()
+    {
+        await using var factory = new ServerFactory();
+        var stub = new Stub(HttpStatusCode.OK, Found);
+        using var client = Authorized(Create(factory, stub));
+
+        using var response = await client.GetAsync("/foods/barcode/036000291453/off", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(factory.Catalogue.Asked);
+        Assert.Empty(stub.Paths);
+    }
 }

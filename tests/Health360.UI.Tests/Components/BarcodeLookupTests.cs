@@ -132,6 +132,7 @@ public sealed class BarcodeLookupTests : AppTestContext
 
         await LookUpAsync(cut, Upc);
         cut.WaitForAssertion(() => Assert.Contains("Open Food Facts couldn't be reached", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Empty(cut.FindAll("#off-attribution")); // no Open Food Facts data is shown
         Assert.Equal(["00036000291452"], off.Asked);
         Assert.Equal(["00036000291452"], usda.Asked);
 
@@ -140,6 +141,12 @@ public sealed class BarcodeLookupTests : AppTestContext
         await LookUpAsync(cut, Upc);
         cut.WaitForAssertion(() => Assert.Contains("Open Food Facts lists this as Tomato soup", cut.Find("#barcode-note").TextContent, StringComparison.Ordinal), Wait);
         Assert.Equal(Upc, cut.Find("#new-food-barcode").GetAttribute("value"));
+        // Its data is shown with the attribution its licence asks for.
+        var attribution = cut.Find("#off-attribution");
+        Assert.Contains("Open Database License", attribution.TextContent, StringComparison.Ordinal);
+        Assert.Equal(
+            ["https://world.openfoodfacts.org", "https://opendatacommons.org/licenses/odbl/1-0/"],
+            attribution.QuerySelectorAll("a").Select(a => a.GetAttribute("href")));
 
         // A product listed without a name is still reported as listed.
         off.Answer = BarcodeStepResult.Found(new BarcodeMatch(

@@ -149,6 +149,11 @@
             @if (barcodeNote is not null)
             {
                 <p class="muted small" id="barcode-note">@barcodeNote</p>
+                @if (ListsOpenFoodFacts)
+                {
+                    @* The attribution Open Food Facts' licence asks for wherever its data is shown (ODbL 1.0, §4.3). *@
+                    <p class="muted small" id="off-attribution">Product data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>.</p>
+                }
                 @if (offeredMatch is not null)
                 {
                     <button type="button" class="secondary" id="fill-from-match" disabled="@busy" @onclick="FillOffered">Replace New food with it</button>
@@ -1005,6 +1010,9 @@
             "check them against the label, then save it for your household." +
             (OfferedServing is { } serving ? $" One serving is {FieldText(serving, "0.##")} {foodBasis}." : "");
     }
+
+    /// <summary>The note shows an Open Food Facts product, so its attribution is shown with it.</summary>
+    private bool ListsOpenFoodFacts => barcodeNote?.StartsWith($"{SourceName(BarcodeSource.OpenFoodFacts)} lists this", StringComparison.Ordinal) == true;
 
     private static string Listed(BarcodeMatch match) =>
         $"{SourceName(match.Source)} lists this" + (match.Name.Length > 0 ? $" as {match.Name}" : " without a name");
