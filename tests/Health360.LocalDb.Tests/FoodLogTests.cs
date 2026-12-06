@@ -170,6 +170,27 @@ public sealed class FoodLogTests
     }
 
     [Fact]
+    public async Task A_range_holds_the_profiles_entries_of_every_day_in_it_by_day()
+    {
+        await using var t = await OpenAsync();
+        var first = Day.AddDays(-6);
+        await FoodLog.QuickAddAsync(t.Db, Profile, "lunch", Day, "Last day", 500, null, null, null, clock);
+        await FoodLog.QuickAddAsync(t.Db, Profile, "lunch", first, "First day", 400, null, null, null, clock);
+        await FoodLog.QuickAddAsync(t.Db, Profile, "lunch", first.AddDays(-1), "Before", 300, null, null, null, clock);
+        await FoodLog.QuickAddAsync(t.Db, Profile, "lunch", Day.AddDays(1), "After", 200, null, null, null, clock);
+        await FoodLog.QuickAddAsync(t.Db, Other, "lunch", Day, "Theirs", 100, null, null, null, clock);
+
+        var range = await FoodLog.RangeAsync(t.Db, Profile, first, Day);
+
+        Assert.Equal(["First day", "Last day"], range.Select(e => e.Name));
+        await foreach (var rows in FoodLog.WatchRange(t.Db, Profile, first, Day, Ct))
+        {
+            Assert.Equal(["First day", "Last day"], rows.Select(e => e.Name));
+            break;
+        }
+    }
+
+    [Fact]
     public async Task Search_finds_household_foods_by_name_or_brand_and_recent_lists_what_was_logged_last()
     {
         await using var t = await OpenAsync();
