@@ -1,0 +1,94 @@
+name: AI evals
+
+# Label OCR against the live Anthropic API (PLAN.md §5; evals/label-ocr/README.md).
+#
+# Pull requests that touch the label prompt, schema, output reading, label checks or the eval set get the offline
+# check only, with no secret in the job. The live run, which costs money and needs the key, runs only when started
+# by hand (Actions, AI evals, Run workflow), in the `evals` environment: keep ANTHROPIC_API_KEY as a secret of that
+# environment and give it a required reviewer, so no branch's code gets the key without an approval. The key is
+# passed to the live-run step alone, never to the build.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to read the labels with (empty for the server default, Anthropic:Model)
+        required: false
+        default: ''
+      require_exit:
+        description: Fail unless the step's exit criterion is met (50+ label photos, 90% exact on the headline values)
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - src/Health360.Server/Ai/LabelOcrReader.cs
+      - src/Health360.Server/Ai/StructuredClaude.cs
+      - src/Health360.Server/Ai/AnthropicOptions.cs
+      - src/Health360.Contracts/Ai/LabelOcr*.cs
+      - src/Health360.Contracts/Ai/AiJson.cs
+      - src/Health360.Domain/Nutrition/LabelChecks.cs
+      - evals/**
+      - .github/workflows/evals.yml
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  check:
+    name: Label OCR eval set (offline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet build evals/Health360.Evals -c Release -p:ContinuousIntegrationBuild=true
+      - name: Eval set is well formed (no API calls)
+        run: dotnet run --project evals/Health360.Evals -c Release --no-build -- label-ocr check
+      - name: Reminder
+        if: github.event_name == 'pull_request'
+        run: echo "::notice::This change can affect label OCR accuracy. Run the AI evals workflow on this branch before merging (Actions, AI evals, Run workflow)."
+
+  live:
+    name: Label OCR eval (live API)
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-latest
+    environment: evals
+    timeout-minutes: 30
+    # Actions pinned to commits here, since this job holds the key: a moved tag can't change what runs with it.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet build evals/Health360.Evals -c Release -p:ContinuousIntegrationBuild=true
+      - name: Live run, scored against the baseline
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL: ${{ inputs.model }}
+          REQUIRE_EXIT: ${{ inputs.require_exit }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::ANTHROPIC_API_KEY is not set in the evals environment."
+            exit 2
+          fi
+          args=(run --out "$RUNNER_TEMP/label-ocr/results.json" --baseline evals/label-ocr/baseline.json --summary "$GITHUB_STEP_SUMMARY")
+          if [ -n "$MODEL" ]; then args+=(--model "$MODEL"); fi
+          if [ "$REQUIRE_EXIT" = "true" ]; then args+=(--require-exit); fi
+          dotnet run --project evals/Health360.Evals -c Release --no-build -- label-ocr "${args[@]}"
+      - name: Keep the readings and report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: label-ocr-results
+          path: ${{ runner.temp }}/label-ocr/
+          if-no-files-found: ignore
+          retention-days: 30

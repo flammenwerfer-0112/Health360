@@ -4,7 +4,9 @@ using System.Text.Json.Nodes;
 using Health360.Contracts.Ai;
 using Health360.Domain.Nutrition;
 using Health360.Domain.Photos;
+using Health360.Server.Ai;
 using Health360.Server.Tests.Support;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Health360.Server.Tests;
 
@@ -375,6 +377,23 @@ public sealed class AiLabelOcrTests
 
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.Single(factory.Anthropic.Requests);
+    }
+
+    /// <summary>The eval runner calls the reader directly, without the endpoint: it still sends only stripped photos.</summary>
+    [Fact]
+    public async Task The_reader_the_evals_use_reads_a_stripped_photo_and_refuses_one_with_metadata()
+    {
+        await using var factory = new ServerFactory { Consents = new FakeAiConsents() };
+        factory.Anthropic.ReplyJson(Cereal(servingKcal: 210));
+        var reader = factory.Services.GetRequiredService<LabelOcrReader>();
+
+        var result = await reader.ReadAsync(Jpegs.Plain(), null, Ct);
+
+        Assert.Equal(ClaudeOutcome.Ok, result.Outcome);
+        Assert.Equal(210, result.Response!.Reading.PerServing!.EnergyKcal);
+        Assert.Contains(result.Response.Issues, i => i.Kind == LabelIssueKind.EnergyDoesNotMatchMacros);
+        await Assert.ThrowsAsync<ArgumentException>(() => reader.ReadAsync(Jpegs.WithGps(), null, Ct));
         Assert.Single(factory.Anthropic.Requests);
     }
 
