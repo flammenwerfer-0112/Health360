@@ -232,6 +232,72 @@ public sealed class LabelScanTests : AppTestContext
     }
 
     [Fact]
+    public async Task With_an_in_app_camera_take_photo_opens_it_and_its_photo_is_stripped_before_it_is_shown_or_sent()
+    {
+        await AllowAsync();
+        App.LabelCamera.IsAvailable = true;
+        App.Camera.CanTakePhoto = false;
+        App.Labels.Next = new LabelReadResult(LabelReadStatus.Read, Cereal, []);
+        var cut = await FoodAsync();
+
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#label-take"), Wait);
+        await ClickAsync(cut, "#label-take");
+
+        cut.WaitForAssertion(() => cut.Find("#label-preview img"), Wait);
+        Assert.Equal(1, App.LabelCamera.Shots);
+        Assert.Empty(App.Camera.Calls);
+        var shown = Convert.FromBase64String(cut.Find("#label-preview img").GetAttribute("src")!["data:image/jpeg;base64,".Length..]);
+        Assert.True(JpegMetadata.IsStripped(shown));
+
+        await ClickAsync(cut, "#label-read");
+        cut.WaitForAssertion(() => cut.Find("#label-confirm"), Wait);
+        Assert.Equal(shown, Assert.Single(App.Labels.Photos));
+    }
+
+    [Theory]
+    [InlineData(LabelShotStatus.NoPermission, "isn't allowed to use the camera")]
+    [InlineData(LabelShotStatus.NoCamera, "No camera was found")]
+    public async Task An_in_app_camera_that_cannot_open_says_why_and_choosing_a_photo_still_works(LabelShotStatus status, string text)
+    {
+        await AllowAsync();
+        App.LabelCamera.IsAvailable = true;
+        App.LabelCamera.Next = new LabelShot(status, null);
+        var cut = await FoodAsync();
+
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#label-take"), Wait);
+        await ClickAsync(cut, "#label-take");
+
+        cut.WaitForAssertion(() => Assert.Contains(text, cut.Find("#label-note").TextContent, StringComparison.Ordinal), Wait);
+        Assert.NotNull(cut.Find("#label-guide"));
+        Assert.Empty(App.Camera.Calls);
+        await ClickAsync(cut, "#label-pick");
+        cut.WaitForAssertion(() => cut.Find("#label-preview img"), Wait);
+        Assert.Equal(["pick"], App.Camera.Calls);
+        Assert.Empty(App.Labels.Photos);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_in_app_camera_stays_on_the_guide_and_sends_nothing()
+    {
+        await AllowAsync();
+        App.LabelCamera.IsAvailable = true;
+        App.LabelCamera.Next = LabelShot.Cancelled;
+        var cut = await FoodAsync();
+
+        await ClickAsync(cut, "#scan-label");
+        cut.WaitForAssertion(() => cut.Find("#label-take"), Wait);
+        await ClickAsync(cut, "#label-take");
+
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#label-take").HasAttribute("disabled")), Wait);
+        Assert.Equal(1, App.LabelCamera.Shots);
+        Assert.Empty(cut.FindAll("#label-note"));
+        Assert.Empty(cut.FindAll("#label-preview"));
+        Assert.Empty(App.Labels.Photos);
+    }
+
+    [Fact]
     public async Task A_withdrawn_consent_asks_again_and_sends_nothing()
     {
         await AllowAsync();

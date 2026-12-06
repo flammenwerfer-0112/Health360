@@ -40,7 +40,7 @@ Tags: **[MVP]** means Phase 1; **[P2]**, **[P3]** and **[P4]** are later phases.
   3. USDA branded foods by GTIN.
   4. If nothing matches, it offers a label scan.
 - **[MVP]** **Nutrition-label OCR**:
-  1. The camera shows a framing guide.
+  1. The camera shows a framing guide in the viewfinder.
   2. The photo is resized on the device.
   3. Claude vision returns structured JSON: per-serving and per-100 g values, fields left empty when unreadable rather than guessed, and allergens.
   4. Automatic checks: 4P + 4C + 9F must roughly match the stated calories, kJ must equal about 4.184 × kcal, macros can't add up to more than the serving weight, and the two columns must agree.
