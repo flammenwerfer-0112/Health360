@@ -72,11 +72,15 @@ public sealed class Device : IAsyncDisposable
         return new Device(directory, backend.Endpoints, user);
     }
 
-    /// <summary>Starts syncing as the signed-in user, as the app does at sign-in, and waits for the first full sync.</summary>
+    /// <summary>
+    /// Starts syncing as the signed-in user, as the app does at sign-in, and waits for the first full sync. It asks the
+    /// database, as the app does (<see cref="LocalDatabase.HasSyncedAsync"/>): <c>Db.WaitForFirstSync</c> can return at
+    /// once after an account switch, on the previous user's sync.
+    /// </summary>
     public async Task ConnectAsync()
     {
         await Local.ConnectAsync(User.UserId);
-        await Db.WaitForFirstSync();
+        await Wait.ForAsync(() => LocalDatabase.HasSyncedAsync(Db), synced => synced);
     }
 
     public Task DisconnectAsync() => Local.DisconnectAsync();

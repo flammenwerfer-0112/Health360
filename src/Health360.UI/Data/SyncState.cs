@@ -31,7 +31,7 @@ public sealed partial class SyncState : IDisposable, IAsyncDisposable
         this.logger = logger;
         this.photos = photos;
         stopping = stop.Token;
-        Update();
+        Update(HasSynced);
         // Photo files upload in the background while the app runs, and again whenever the connection returns.
         photos?.Start();
         workers = Task.WhenAll(
@@ -45,7 +45,11 @@ public sealed partial class SyncState : IDisposable, IAsyncDisposable
 
     public bool Connected { get; private set; }
 
-    /// <summary>True once this device has completed a sync (so a missing profile row is really missing).</summary>
+    /// <summary>
+    /// True once this device has completed a sync as the signed-in user (so a missing profile row is really missing).
+    /// Read from the database (<see cref="LocalDatabase.HasSyncedAsync"/>): PowerSync's own flag can carry over from
+    /// the previous account.
+    /// </summary>
     public bool HasSynced { get; private set; }
 
     /// <summary>Unsent writes, counting each progress photo whose files haven't uploaded yet as one.</summary>
@@ -116,11 +120,31 @@ public sealed partial class SyncState : IDisposable, IAsyncDisposable
         stop.Dispose();
     }
 
-    private void Update()
+    private async Task RefreshAsync()
     {
-        var status = db.CurrentStatus;
-        var connected = status.Connected;
-        var hasSynced = status.HasSynced == true;
+        bool hasSynced;
+        try
+        {
+            hasSynced = await LocalDatabase.HasSyncedAsync(db).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Closing.
+            return;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // Checked again on the next tick (a clear or close can briefly interrupt it).
+            LogFailed(logger, "checking for a completed sync", error.GetType().Name);
+            hasSynced = HasSynced;
+        }
+
+        Update(hasSynced);
+    }
+
+    private void Update(bool hasSynced)
+    {
+        var connected = db.CurrentStatus.Connected;
         if (connected == Connected && hasSynced == HasSynced)
         {
             return;
@@ -142,7 +166,7 @@ public sealed partial class SyncState : IDisposable, IAsyncDisposable
         {
             await foreach (var _ in db.Events.OnStatusChanged.ListenAsync(stopping).ConfigureAwait(false))
             {
-                Update();
+                await RefreshAsync().ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -158,7 +182,7 @@ public sealed partial class SyncState : IDisposable, IAsyncDisposable
             do
             {
                 // The status event isn't raised when only the first sync's completion is restored at launch.
-                Update();
+                await RefreshAsync().ConfigureAwait(false);
                 try
                 {
                     var pending = await Uploads.PendingUploadCountAsync(db).ConfigureAwait(false)

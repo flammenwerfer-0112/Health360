@@ -53,6 +53,20 @@ public sealed partial class LocalDatabase(
     public PowerSyncDatabase Db => db;
 
     /// <summary>
+    /// Whether this database has completed a sync since it was last cleared, so its rows are the signed-in user's
+    /// whole data set. It asks the database (<c>powersync_last_synced_at()</c>, the check PowerSync itself uses at
+    /// launch) rather than <c>CurrentStatus.HasSynced</c>, which PowerSync.Common 1.0.0 can carry over from the
+    /// previous user: after a disconnect, the old sync stream's last status event (with that user's last sync time)
+    /// can still be applied after <c>DisconnectAndClear</c> has reset the status, and <c>HasSynced</c> is never reset
+    /// again until the next clear.
+    /// </summary>
+    public static async Task<bool> HasSyncedAsync(IPowerSyncDatabase db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return (await db.Get<Uploads.CountRow>("SELECT powersync_last_synced_at() IS NOT NULL AS N").ConfigureAwait(false)).N != 0;
+    }
+
+    /// <summary>
     /// Binds the database to <paramref name="userId"/>, then starts syncing as them. Returns once sync has
     /// started, not once it has connected: PowerSync's <c>Connect</c> waits for the first successful
     /// connection, which offline may be never (it keeps retrying on its own). Waiting for it here would
