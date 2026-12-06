@@ -141,6 +141,9 @@ public sealed class CommandTests : IDisposable
         Assert.Equal(2, await Run("run", "--concurrency", "0"));
         Assert.Equal(2, await Run("add"));
         Assert.Equal(2, await LabelOcrCommand.RunAsync(["check", "--dir"], output, error, Ct));
+        Assert.Equal(2, await Run("score", "results.json", "--require-exiit"));
+        Assert.Equal(2, await Run("add", inbox.Path, "--conditions", "sunny"));
+        Assert.Empty(EvalSet.Load(Manifest).Cases);
     }
 
     [Fact]

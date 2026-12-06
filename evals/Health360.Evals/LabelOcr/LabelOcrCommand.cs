@@ -35,6 +35,7 @@ public static class LabelOcrCommand
         try
         {
             options = Options.Parse(args);
+            options.RejectUnknown();
         }
         catch (ArgumentException e)
         {
@@ -80,6 +81,11 @@ public static class LabelOcrCommand
         }
 
         var conditions = options.List("conditions");
+        if (conditions.FirstOrDefault(c => !EvalSet.KnownConditions.Contains(c)) is { } unknown)
+        {
+            throw new ArgumentException($"Unknown condition '{unknown}' (known: {string.Join(", ", EvalSet.KnownConditions)}).");
+        }
+
         var manifest = EvalSet.Load(manifestPath);
         var cases = manifest.Cases.ToList();
         Directory.CreateDirectory(Path.Combine(folder, "photos"));
@@ -391,6 +397,24 @@ public static class LabelOcrCommand
 
         public string Positional(int index, string missing) =>
             index < positional.Count ? positional[index] : throw new ArgumentException(missing);
+
+        /// <summary>A misspelt option would silently skip the gate it names, so every name must be one the command reads.</summary>
+        public void RejectUnknown()
+        {
+            string[] known = Command switch
+            {
+                "add" => ["dir", "format", "conditions"],
+                "check" => ["dir", "require-exit"],
+                "run" => ["dir", "model", "concurrency", "only", "include-unverified", "out", "baseline", "max-drop", "require-exit", "summary"],
+                "score" => ["dir", "baseline", "max-drop", "require-exit", "summary"],
+                "draft" => ["dir"],
+                _ => [],
+            };
+            if (named.Keys.FirstOrDefault(n => !known.Contains(n)) is { } unknown)
+            {
+                throw new ArgumentException($"Unknown option --{unknown} for '{Command}'.");
+            }
+        }
 
         private static bool IsFlag(string name) => name is "include-unverified" or "require-exit";
     }

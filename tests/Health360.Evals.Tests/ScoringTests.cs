@@ -190,6 +190,18 @@ public sealed class ScoringTests
     }
 
     [Fact]
+    public void A_drop_of_exactly_the_allowance_is_not_a_regression()
+    {
+        // 13 of 50 serving sizes exact before, 12 of 50 now: exactly 2 points.
+        var cases = Enumerable.Range(0, 50).Select(i => Labels.Case($"c{i}", Labels.Cereal())).ToList();
+        var baseline = Scoring.Score(cases, cases.Select((c, i) => Labels.Result(c.Id, Labels.Cereal(servingUnit: i < 13 ? "g" : "ml"))));
+        var current = Scoring.Score(cases, cases.Select((c, i) => Labels.Result(c.Id, Labels.Cereal(servingUnit: i < 12 ? "g" : "ml"))));
+
+        Assert.Empty(Scoring.Regressions(current, baseline, maxDropPoints: 2));
+        Assert.Single(Scoring.Regressions(current, baseline, maxDropPoints: 1.9));
+    }
+
+    [Fact]
     public void More_hallucinated_values_is_a_regression()
     {
         var cases = new[] { Labels.Case("a", Labels.Cereal()) };

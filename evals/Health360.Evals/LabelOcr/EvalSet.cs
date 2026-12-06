@@ -102,6 +102,13 @@ public static partial class EvalSet
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in manifest.Cases)
         {
+            // The deserializer doesn't enforce element nullability, so a null entry arrives here.
+            if (c is null)
+            {
+                problems.Add("cases holds a null entry.");
+                continue;
+            }
+
             var at = $"case '{c.Id}'";
             if (!IdPattern().IsMatch(c.Id))
             {
@@ -152,6 +159,19 @@ public static partial class EvalSet
             if (folder is not null && c.Photo == PhotoPath(c.Id))
             {
                 problems.AddRange(PhotoProblems(folder, c).Select(p => $"{at}: {p}"));
+            }
+        }
+
+        // A photo not listed in the manifest was never checked for metadata, so it may not sit in the folder.
+        if (folder is not null && Directory.Exists(Path.Combine(folder, "photos")))
+        {
+            var listed = manifest.Cases.Where(c => c is not null).Select(c => Path.GetFullPath(Path.Combine(folder, c.Photo))).ToHashSet(StringComparer.Ordinal);
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(folder, "photos")).Order(StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file) != ".gitkeep" && !listed.Contains(Path.GetFullPath(file)))
+                {
+                    problems.Add($"photos/{Path.GetFileName(file)} isn't in the manifest. Add photos with the 'add' command, which strips them.");
+                }
             }
         }
 

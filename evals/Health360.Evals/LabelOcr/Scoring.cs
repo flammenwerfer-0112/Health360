@@ -174,7 +174,8 @@ public static class Scoring
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(baseline);
-        var slack = maxDropPoints / 100;
+        // A tiny tolerance, so a drop of exactly the allowance isn't failed by binary rounding (0.26 - 0.02 > 0.24).
+        var slack = (maxDropPoints / 100) + 1e-9;
         var regressions = new List<string>();
         foreach (var field in current.Headline)
         {

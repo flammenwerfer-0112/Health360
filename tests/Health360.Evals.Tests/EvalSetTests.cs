@@ -81,6 +81,21 @@ public sealed class EvalSetTests
     }
 
     [Fact]
+    public void A_null_case_and_a_photo_missing_from_the_manifest_are_reported()
+    {
+        using var dir = new TempDir();
+        Directory.CreateDirectory(Path.Combine(dir.Path, "photos"));
+        File.WriteAllBytes(Path.Combine(dir.Path, "photos", "stray.jpg"), TestJpegs.WithGps());
+        File.WriteAllText(Path.Combine(dir.Path, "photos", ".gitkeep"), "");
+        var path = Path.Combine(dir.Path, "manifest.json");
+        File.WriteAllText(path, """{"version":1,"cases":[null]}""");
+
+        var problems = EvalSet.Problems(EvalSet.Load(path), dir.Path);
+
+        Assert.Equal(["cases holds a null entry.", "photos/stray.jpg isn't in the manifest. Add photos with the 'add' command, which strips them."], problems);
+    }
+
+    [Fact]
     public void Prepare_strips_the_location_and_refuses_sideways_or_oversized_photos()
     {
         var stripped = EvalPhotos.Prepare(TestJpegs.WithGps(), out var problem);
