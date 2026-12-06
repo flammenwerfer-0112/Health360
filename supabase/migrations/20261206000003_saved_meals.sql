@@ -20,6 +20,9 @@ create table public.saved_meals (
   id uuid primary key default gen_random_uuid(),
   profile_id uuid not null references public.profiles (id) on delete cascade,
   name text not null check (char_length(btrim(name)) between 1 and 120),
+  -- How many items the meal was saved with. Its items upload and sync one row at a time, so a device that has only
+  -- some of them knows the meal isn't complete there yet and doesn't log part of it.
+  item_count integer not null check (item_count between 1 and 50),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   -- Lets items reference a meal of the same profile only.

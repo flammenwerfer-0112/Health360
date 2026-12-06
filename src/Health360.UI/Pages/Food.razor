@@ -212,7 +212,7 @@
                     {
                         <li class="measurement" data-saved-meal="@saved.Meal.Id">
                             <span class="measurement-text"><span>@saved.Meal.Name</span>
-                                <span class="muted small">Saved meal · @ItemsText(saved) · @EnergyText(saved.Total())</span></span>
+                                <span class="muted small">Saved meal · @ItemsText(saved)@(saved.Complete ? $" · {EnergyText(saved.Total())}" : "")</span></span>
                             @if (confirmDeleteMeal == saved.Meal.Id)
                             {
                                 <div class="confirm" role="alertdialog" aria-labelledby="@($"saved-meal-confirm-{saved.Meal.Id}")">
@@ -226,7 +226,7 @@
                             else
                             {
                                 <div class="inline">
-                                    <button type="button" class="secondary" disabled="@busy" aria-label="@($"Log saved meal {saved.Meal.Name}")"
+                                    <button type="button" class="secondary" disabled="@(busy || !saved.Complete)" aria-label="@($"Log saved meal {saved.Meal.Name}")"
                                             @onclick="() => LogSavedMealAsync(saved)">Log</button>
                                     <button type="button" class="secondary" aria-label="@($"Delete saved meal {saved.Meal.Name}")"
                                             @onclick="() => confirmDeleteMeal = saved.Meal.Id">Delete</button>
@@ -235,6 +235,10 @@
                         </li>
                     }
                 </ul>
+                @if (savedMealResults.Count >= FoodService.SavedMealLimit)
+                {
+                    <p class="muted small" id="saved-meal-more">Search to find more saved meals.</p>
+                }
             }
             @if (CatalogueShown.Count > 0)
             {
@@ -1268,12 +1272,9 @@
         status = "Saved meal deleted.";
     });
 
-    private static string ItemsText(SavedMeal saved) => saved.Items.Count switch
-    {
-        0 => "items not synced yet",
-        1 => "1 item",
-        var n => $"{n} items",
-    };
+    private static string ItemsText(SavedMeal saved) => !saved.Complete
+        ? $"{saved.Items.Count} of {saved.Meal.ItemCount} items synced so far"
+        : saved.Items.Count == 1 ? "1 item" : $"{saved.Items.Count} items";
 
     private Task DeleteAsync(string id) => RunAsync(async () =>
     {
@@ -1410,7 +1411,8 @@
 
     private static string AmountText(FoodLogEntryRow entry)
     {
-        if (entry.Quantity is not { } quantity) return entry.EntryMethod == "quick_add" ? "Quick add" : "";
+        // Only a quick add has no amount; one logged again from a saved meal is still one.
+        if (entry.Quantity is not { } quantity) return entry.EntryMethod is "quick_add" or SavedMeals.SavedMealEntry ? "Quick add" : "";
         var number = quantity.ToString("0.##", CultureInfo.CurrentCulture);
         return entry.QuantityUnit switch
         {

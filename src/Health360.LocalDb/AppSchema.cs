@@ -424,7 +424,8 @@ public static class AppSchema
 
     public static Table SavedMeals { get; } = Synced("saved_meals",
         ("profile_id", ColumnType.Text),
-        ("name", ColumnType.Text));
+        ("name", ColumnType.Text),
+        ("item_count", ColumnType.Integer));
 
     public static Table SavedMealItems { get; } = Synced("saved_meal_items",
         ("profile_id", ColumnType.Text),

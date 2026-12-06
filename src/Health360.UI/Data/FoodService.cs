@@ -72,8 +72,11 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
 
     public Task DeleteAsync(string entryId) => FoodLog.DeleteAsync(db, RequireProfile(), entryId);
 
-    /// <summary>The profile's saved meals matching <paramref name="query"/> (all of them when it is empty), with their items.</summary>
-    public Task<IReadOnlyList<SavedMeal>> SearchSavedMealsAsync(string? query) => SavedMeals.SearchAsync(db, RequireProfile(), query, 20);
+    /// <summary>The most saved meals listed at once; the rest are found by searching.</summary>
+    public const int SavedMealLimit = 20;
+
+    /// <summary>The profile's saved meals matching <paramref name="query"/> (any, when it is empty), at most <see cref="SavedMealLimit"/>.</summary>
+    public Task<IReadOnlyList<SavedMeal>> SearchSavedMealsAsync(string? query) => SavedMeals.SearchAsync(db, RequireProfile(), query, SavedMealLimit);
 
     /// <summary>Saves the profile's entries, in this order, as a meal; throws <see cref="ArgumentException"/> for a name or list that can't be saved.</summary>
     public Task<string> SaveMealAsync(string name, IReadOnlyList<string> entryIds) => SavedMeals.SaveAsync(db, RequireProfile(), name, entryIds, clock);

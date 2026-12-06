@@ -56,6 +56,8 @@ public sealed class SavedMealTests : AppTestContext
             var lunch = cut.Find("[aria-labelledby=meal-lunch-title]").TextContent;
             Assert.Contains("Toast", lunch, StringComparison.Ordinal);
             Assert.Contains("Coffee", lunch, StringComparison.Ordinal);
+            // Quick adds logged again from a saved meal still say so.
+            Assert.Contains("Quick add", lunch, StringComparison.Ordinal);
             Assert.Contains("205 kcal", cut.Find("#food-totals").TextContent, StringComparison.Ordinal);
         }, Wait);
         // In the order the breakfast was shown when it was saved (the test clock doesn't move, so that order is the ids').

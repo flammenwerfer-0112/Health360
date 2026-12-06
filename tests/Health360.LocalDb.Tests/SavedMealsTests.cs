@@ -112,7 +112,7 @@ public sealed class SavedMealsTests
         var (_, entries) = await LogBreakfastAsync(t);
         await SavedMeals.SaveAsync(t.Db, Profile, "Weekday breakfast", entries, clock);
         await SavedMeals.SaveAsync(t.Db, Profile, "Coffee only", [entries[1]], clock);
-        await t.Db.Execute("INSERT INTO saved_meals (id, profile_id, name) VALUES ('theirs', ?, 'Weekday brunch')", [Other]);
+        await t.Db.Execute("INSERT INTO saved_meals (id, profile_id, name, item_count) VALUES ('theirs', ?, 'Weekday brunch', 1)", [Other]);
 
         Assert.Equal(["Coffee only", "Weekday breakfast"], (await SavedMeals.SearchAsync(t.Db, Profile, "", 20)).Select(m => m.Meal.Name));
         Assert.Equal(["Weekday breakfast"], (await SavedMeals.SearchAsync(t.Db, Profile, "break week", 20)).Select(m => m.Meal.Name));
@@ -142,13 +142,32 @@ public sealed class SavedMealsTests
         await using var t = await OpenAsync();
         var (_, entries) = await LogBreakfastAsync(t);
         var savedId = await SavedMeals.SaveAsync(t.Db, Profile, "Breakfast", entries, clock);
-        // As the me stream may bring a saved meal down before its items.
-        await t.Db.Execute("INSERT INTO saved_meals (id, profile_id, name) VALUES ('bare', ?, 'Synced first')", [Profile]);
+        // As the me stream may bring a saved meal down before its items, or with only some of them.
+        await t.Db.Execute("INSERT INTO saved_meals (id, profile_id, name, item_count) VALUES ('bare', ?, 'Synced first', 2)", [Profile]);
+        await t.Db.Execute("INSERT INTO saved_meals (id, profile_id, name, item_count) VALUES ('part', ?, 'Half synced', 2)", [Profile]);
+        await t.Db.Execute("INSERT INTO saved_meal_items (id, profile_id, saved_meal_id, position, name, energy) VALUES ('p1', ?, 'part', 0, 'Toast', 80)", [Profile]);
 
         await Assert.ThrowsAsync<ArgumentException>(() => SavedMeals.LogAsync(t.Db, Profile, savedId, "brunch", Day, clock));
         await Assert.ThrowsAsync<InvalidOperationException>(() => SavedMeals.LogAsync(t.Db, Other, savedId, "lunch", Day, clock));
         await Assert.ThrowsAsync<InvalidOperationException>(() => SavedMeals.LogAsync(t.Db, Profile, "bare", "lunch", Day, clock));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SavedMeals.LogAsync(t.Db, Profile, "part", "lunch", Day, clock));
+        var listed = await SavedMeals.SearchAsync(t.Db, Profile, null, 20);
+        Assert.Equal([("Breakfast", true), ("Half synced", false), ("Synced first", false)], listed.Select(m => (m.Meal.Name, m.Complete)));
         Assert.Equal(2, (await FoodLog.DayAsync(t.Db, Profile, Day)).Length);
+    }
+
+    [Fact]
+    public async Task Logging_a_meal_twice_on_another_day_keeps_each_copy_in_the_saved_order()
+    {
+        await using var t = await OpenAsync();
+        var (_, entries) = await LogBreakfastAsync(t);
+        var savedId = await SavedMeals.SaveAsync(t.Db, Profile, "Breakfast", entries, clock);
+        var past = Day.AddDays(-3);
+
+        var first = await SavedMeals.LogAsync(t.Db, Profile, savedId, "breakfast", past, clock);
+        var second = await SavedMeals.LogAsync(t.Db, Profile, savedId, "breakfast", past, clock);
+
+        Assert.Equal([.. first, .. second], (await FoodLog.DayAsync(t.Db, Profile, past)).Select(e => e.Id));
     }
 
     private sealed class ZonedClock(DateTimeOffset start, TimeZoneInfo zone, TimeSpan step) : TimeProvider

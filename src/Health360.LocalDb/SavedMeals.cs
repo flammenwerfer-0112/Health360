@@ -1,3 +1,4 @@
+using System.Globalization;
 using Health360.Domain.Nutrition;
 using PowerSync.Common.Client;
 
@@ -9,6 +10,9 @@ public sealed class SavedMealRow
     public string Id { get; set; } = "";
 
     public string Name { get; set; } = "";
+
+    /// <summary>How many items it was saved with; fewer on this device means the rest haven't synced yet.</summary>
+    public long ItemCount { get; set; }
 }
 
 /// <summary>One <c>saved_meal_items</c> row: the snapshot of one thing in a saved meal, as a log entry keeps it.</summary>
@@ -65,6 +69,9 @@ public sealed class SavedMealItemRow
 /// <summary>A saved meal with its items in order.</summary>
 public sealed record SavedMeal(SavedMealRow Meal, IReadOnlyList<SavedMealItemRow> Items)
 {
+    /// <summary>Whether every item it was saved with is on this device, so it can be logged and totalled here.</summary>
+    public bool Complete => Items.Count > 0 && Items.Count == Meal.ItemCount;
+
     /// <summary>What logging it adds, totalled as a day is: a nutrient some items didn't list is a lower bound.</summary>
     public NutrientTotal Total() => FoodLog.Total([.. Items.Select(i => i.AsEntry())]);
 }
@@ -92,8 +99,8 @@ public static class SavedMeals
         "i.carbohydrate AS Carbohydrate, i.fat AS Fat, i.nutrients AS Nutrients, i.incomplete_nutrients AS IncompleteNutrients";
 
     /// <summary>
-    /// The profile's saved meals whose name contains every word of <paramref name="query"/>, by name, with their items;
-    /// all of them when it is empty.
+    /// The profile's saved meals whose name contains every word of <paramref name="query"/> (any, when it is empty), by
+    /// name and at most <paramref name="limit"/> of them, with their items.
     /// </summary>
     public static async Task<IReadOnlyList<SavedMeal>> SearchAsync(IPowerSyncDatabase db, string profileId, string? query, int limit)
     {
@@ -105,7 +112,7 @@ public static class SavedMeals
             return [];
         }
 
-        var sql = new System.Text.StringBuilder("SELECT id AS Id, name AS Name FROM saved_meals WHERE profile_id = ? ");
+        var sql = new System.Text.StringBuilder("SELECT id AS Id, name AS Name, coalesce(item_count, 0) AS ItemCount FROM saved_meals WHERE profile_id = ? ");
         var parameters = new List<object?> { profileId };
         foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -169,8 +176,8 @@ public static class SavedMeals
                 throw new InvalidOperationException("Some of these entries are no longer on this device.");
             }
 
-            await tx.Execute("INSERT INTO saved_meals (id, profile_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                [id, profileId, label, now, now]).ConfigureAwait(false);
+            await tx.Execute("INSERT INTO saved_meals (id, profile_id, name, item_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                [id, profileId, label, entryIds.Count, now, now]).ConfigureAwait(false);
             for (var position = 0; position < entryIds.Count; position++)
             {
                 await tx.Execute(
@@ -200,19 +207,32 @@ public static class SavedMeals
         var ids = new List<string>();
         await db.WriteTransaction(async tx =>
         {
-            _ = await tx.GetOptional<WorkoutPlans.IdOnly>(
-                "SELECT id AS Id FROM saved_meals WHERE id = ? AND profile_id = ?", [savedMealId, profileId]).ConfigureAwait(false)
+            var saved = await tx.GetOptional<SavedMealRow>(
+                "SELECT id AS Id, name AS Name, coalesce(item_count, 0) AS ItemCount FROM saved_meals WHERE id = ? AND profile_id = ?",
+                [savedMealId, profileId]).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("That saved meal is no longer on this device.");
             var items = await tx.GetAll<WorkoutPlans.IdOnly>(
                 "SELECT id AS Id FROM saved_meal_items WHERE saved_meal_id = ? AND profile_id = ? ORDER BY position, id",
                 [savedMealId, profileId]).ConfigureAwait(false);
-            if (items.Length == 0)
+            if (items.Length == 0 || items.Length != saved.ItemCount)
             {
-                throw new InvalidOperationException("This saved meal's items haven't synced to this device yet.");
+                throw new InvalidOperationException("Some of this saved meal's items haven't synced to this device yet.");
             }
 
-            // A millisecond apart, so the day lists them in the saved order (it sorts by when an entry was logged).
+            // A millisecond apart, so the day lists them in the saved order (it sorts by when an entry was logged), and
+            // after everything already logged that day: on another day every logging starts at noon, so logging the same
+            // meal twice there would otherwise interleave the two.
             var loggedAt = FoodLog.LoggedAtInstant(date, clock);
+            var latest = await tx.GetOptional<LoggedAtOnly>(
+                "SELECT logged_at AS LoggedAt FROM food_log_entries WHERE profile_id = ? AND local_date = ? " +
+                $"ORDER BY {WorkoutLog.Instant("logged_at")} DESC LIMIT 1", [profileId, FoodLog.Day(date)]).ConfigureAwait(false);
+            if (latest?.LoggedAt is { } text
+                && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var last)
+                && last >= loggedAt)
+            {
+                loggedAt = last.AddMilliseconds(1);
+            }
+
             var now = Timestamps.UtcNow(clock);
             for (var i = 0; i < items.Length; i++)
             {
@@ -244,6 +264,11 @@ public static class SavedMeals
             await tx.Execute("DELETE FROM saved_meal_items WHERE saved_meal_id = ? AND profile_id = ?", [savedMealId, profileId]).ConfigureAwait(false);
             await tx.Execute("DELETE FROM saved_meals WHERE id = ? AND profile_id = ?", [savedMealId, profileId]).ConfigureAwait(false);
         });
+    }
+
+    private sealed class LoggedAtOnly
+    {
+        public string? LoggedAt { get; set; }
     }
 
     private static string CheckName(string? name)

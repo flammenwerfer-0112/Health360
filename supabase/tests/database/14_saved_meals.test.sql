@@ -3,7 +3,7 @@
 -- logged from one marked 'saved_meal'. Runs as `authenticated`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(23);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000a', 'a@example.com'),
@@ -37,7 +37,7 @@ select pg_temp.login('a');
 
 -------- The owner saves a meal
 select lives_ok(
-  format($$ insert into saved_meals (id, profile_id, name) values ('73000000-0000-7000-8000-000000000001', %L, 'Weekday breakfast') $$,
+  format($$ insert into saved_meals (id, profile_id, name, item_count) values ('73000000-0000-7000-8000-000000000001', %L, 'Weekday breakfast', 3) $$,
     current_setting('t.a')),
   'A can save a meal');
 -- The base amount sent is wrong on purpose: the server recomputes it from the amount as entered.
@@ -60,8 +60,11 @@ select lives_ok(
 
 -------- Constraints
 select throws_ok(
-  format($$ insert into saved_meals (profile_id, name) values (%L, '  ') $$, current_setting('t.a')),
+  format($$ insert into saved_meals (profile_id, name, item_count) values (%L, '  ', 1) $$, current_setting('t.a')),
   '23514', null, 'a saved meal needs a name');
+select throws_ok(
+  format($$ insert into saved_meals (profile_id, name, item_count) values (%L, 'Empty', 0) $$, current_setting('t.a')),
+  '23514', null, 'a saved meal holds at least one item');
 select throws_ok(
   format($$ insert into saved_meal_items (profile_id, saved_meal_id, position, food_id, name, quantity, quantity_unit, basis, base_amount)
     values (%L, '73000000-0000-7000-8000-000000000001', 3, gen_random_uuid(), 'Flour', 1, 'cup', 'g', 120) $$, current_setting('t.a')),
@@ -96,7 +99,7 @@ select throws_ok(
     values (%L, '73000000-0000-7000-8000-000000000001', 3, 'Cake', 400) $$, current_setting('t.b')),
   '23503', null, 'B cannot add an item to A''s saved meal under B''s own profile');
 select throws_ok(
-  format($$ insert into saved_meals (profile_id, name) values (%L, 'Theirs') $$, current_setting('t.a')),
+  format($$ insert into saved_meals (profile_id, name, item_count) values (%L, 'Theirs', 1) $$, current_setting('t.a')),
   '42501', null, 'B cannot save a meal for A');
 
 select pg_temp.login('c');
