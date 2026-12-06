@@ -19,6 +19,9 @@ public sealed partial class SyncState : IDisposable, IAsyncDisposable
     private readonly ILogger<SyncState> logger;
     private readonly PhotoUploader? photos;
     private readonly CancellationTokenSource stop = new();
+    // The status watcher and the poll both refresh: one at a time, so the latest read is always the one applied. A read
+    // from before an account clear can't land after one from after it (the clear raises a status event of its own).
+    private readonly SemaphoreSlim refreshing = new(1, 1);
     private readonly CancellationToken stopping;
     private readonly Task workers;
     private int disposed;
@@ -118,28 +121,39 @@ public sealed partial class SyncState : IDisposable, IAsyncDisposable
         }
 
         stop.Dispose();
+        // Only once the watchers are done. Dispose doesn't wait for them, so it leaves this alone (a SemaphoreSlim that
+        // was only awaited asynchronously holds nothing that needs disposing).
+        refreshing.Dispose();
     }
 
     private async Task RefreshAsync()
     {
-        bool hasSynced;
+        await refreshing.WaitAsync(stopping).ConfigureAwait(false);
         try
         {
-            hasSynced = await LocalDatabase.HasSyncedAsync(db).ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
-        {
-            // Closing.
-            return;
-        }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            // Checked again on the next tick (a clear or close can briefly interrupt it).
-            LogFailed(logger, "checking for a completed sync", error.GetType().Name);
-            hasSynced = HasSynced;
-        }
+            bool hasSynced;
+            try
+            {
+                hasSynced = await LocalDatabase.HasSyncedAsync(db).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Closing.
+                return;
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // Checked again on the next tick (a clear or close can briefly interrupt it).
+                LogFailed(logger, "checking for a completed sync", error.GetType().Name);
+                hasSynced = HasSynced;
+            }
 
-        Update(hasSynced);
+            Update(hasSynced);
+        }
+        finally
+        {
+            refreshing.Release();
+        }
     }
 
     private void Update(bool hasSynced)
