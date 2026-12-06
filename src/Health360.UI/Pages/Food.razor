@@ -99,6 +99,24 @@
                         </li>
                     }
                 </ul>
+                @if (savingMeal == meal)
+                {
+                    <form class="form" id="save-meal-form" @onsubmit="() => SaveMealAsync(mealEntries)" @onsubmit:preventDefault>
+                        <div class="field">
+                            <label for="saved-meal-name">Save these @mealEntries.Count as a meal named</label>
+                            <input id="saved-meal-name" maxlength="@SavedMeals.MaxNameLength" @bind="savedMealName" @bind:event="oninput" />
+                        </div>
+                        <div class="inline">
+                            <button type="submit" class="primary" id="save-meal" disabled="@busy">Save meal</button>
+                            <button type="button" class="secondary" @onclick="() => savingMeal = null">Cancel</button>
+                        </div>
+                    </form>
+                }
+                else
+                {
+                    <button type="button" class="secondary" id="@($"save-meal-{meal}")" aria-label="@($"Save {MealName(meal).ToLowerInvariant()} as a meal")"
+                            @onclick="() => StartSavingMeal(meal)">Save as meal</button>
+                }
             </section>
         }
 
@@ -117,7 +135,7 @@
                 <label for="food-search">Search foods</label>
                 <input id="food-search" type="search" value="@query" @oninput="SearchAsync" autocomplete="off" />
             </div>
-            <p class="muted small">Search covers your household's foods and recipes, and the USDA catalogue when you're online. A catalogue food you use is copied into your household, so it works offline afterwards.
+            <p class="muted small">Search covers your household's foods and recipes, your saved meals, and the USDA catalogue when you're online. A catalogue food you use is copied into your household, so it works offline afterwards.
                 <NavLink href="food/recipes" id="recipes-link">Recipes</NavLink></p>
             <form class="form" id="barcode-form" @onsubmit="LookUpBarcodeAsync" @onsubmit:preventDefault>
                 <div class="field">
@@ -191,6 +209,42 @@
                     }
                 </ul>
             }
+            @if (savedMealResults.Count > 0)
+            {
+                <p class="muted small">@(string.IsNullOrWhiteSpace(query) ? "Your saved meals" : "Matching saved meals")</p>
+                <ul class="measurement-list" id="saved-meal-results">
+                    @foreach (var saved in savedMealResults)
+                    {
+                        <li class="measurement" data-saved-meal="@saved.Meal.Id">
+                            <span class="measurement-text"><span>@saved.Meal.Name</span>
+                                <span class="muted small">Saved meal · @ItemsText(saved)@(saved.Complete ? $" · {EnergyText(saved.Total())}" : "")</span></span>
+                            @if (confirmDeleteMeal == saved.Meal.Id)
+                            {
+                                <div class="confirm" role="alertdialog" aria-labelledby="@($"saved-meal-confirm-{saved.Meal.Id}")">
+                                    <p id="@($"saved-meal-confirm-{saved.Meal.Id}")">Delete the saved meal @saved.Meal.Name? Entries already logged from it stay.</p>
+                                    <div class="inline">
+                                        <button type="button" class="danger" disabled="@busy" @onclick="() => DeleteSavedMealAsync(saved.Meal.Id)">Delete</button>
+                                        <button type="button" class="secondary" disabled="@busy" @onclick="() => confirmDeleteMeal = null">Keep</button>
+                                    </div>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="inline">
+                                    <button type="button" class="secondary" disabled="@(busy || !saved.Complete)" aria-label="@($"Log saved meal {saved.Meal.Name}")"
+                                            @onclick="() => LogSavedMealAsync(saved)">Log</button>
+                                    <button type="button" class="secondary" aria-label="@($"Delete saved meal {saved.Meal.Name}")"
+                                            @onclick="() => confirmDeleteMeal = saved.Meal.Id">Delete</button>
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (savedMealResults.Count >= FoodService.SavedMealLimit)
+                {
+                    <p class="muted small" id="saved-meal-more">Search to find more saved meals.</p>
+                }
+            }
             @if (CatalogueShown.Count > 0)
             {
                 <p class="muted small">From the USDA catalogue</p>
@@ -209,7 +263,7 @@
             {
                 <p class="muted small" id="catalogue-note">@catalogueNote</p>
             }
-            @if (results.Length == 0 && recipeResults.Length == 0 && CatalogueShown.Count == 0 && catalogueSearched && !string.IsNullOrWhiteSpace(query))
+            @if (results.Length == 0 && recipeResults.Length == 0 && savedMealResults.Count == 0 && CatalogueShown.Count == 0 && catalogueSearched && !string.IsNullOrWhiteSpace(query))
             {
                 <p class="muted">Nothing matches. Add it below, or use quick add.</p>
             }
@@ -365,6 +419,12 @@
     private LoggableFood? chosen;
     private RecipeRow[] recipeResults = [];
     private RecipeDetail? chosenRecipe;
+    private IReadOnlyList<SavedMeal> savedMealResults = [];
+
+    // The meal whose entries are being saved as a saved meal, and the name typed for it; the saved meal awaiting a
+    // delete confirmation.
+    private string? savingMeal, confirmDeleteMeal;
+    private string savedMealName = "";
     private string recipeAmount = "1", recipeUnit = "serving";
     private string quickName = "", quickEnergy = "", quickProtein = "", quickCarbohydrate = "", quickFat = "";
     private WorkoutService.HouseholdChoice[] households = [];
@@ -471,6 +531,7 @@
         entries = []; total = NutrientTotal.Empty; results = []; chosen = null; households = [];
         catalogueResults = []; catalogueNote = null; catalogueSearched = false;
         recipeResults = []; chosenRecipe = null;
+        savedMealResults = []; savingMeal = confirmDeleteMeal = null; savedMealName = "";
         barcodeResults = []; barcodeNote = null; barcode = "";
         query = amount = quickName = quickEnergy = quickProtein = quickCarbohydrate = quickFat = "";
         ClearNewFood();
@@ -524,7 +585,7 @@
     {
         StopWatching();
         loaded = readFailed = false;
-        confirmDelete = null;
+        confirmDelete = savingMeal = null;
         // Nothing of the previous day stays on screen (or deletable) while this one loads.
         entries = [];
         total = NutrientTotal.Empty;
@@ -593,10 +654,11 @@
             var nextHouseholds = await Foods.HouseholdsAsync();
             var nextResults = string.IsNullOrWhiteSpace(asked) ? await Foods.RecentAsync() : await Foods.SearchAsync(asked);
             var nextRecipes = await Foods.SearchRecipesAsync(asked);
+            var nextSaved = await Foods.SearchSavedMealsAsync(asked);
             if (started != generation) return;
             households = nextHouseholds;
             // Matches for text the user has since changed stay out: the search for the new text owns the list.
-            if (asked == query) (results, recipeResults) = (nextResults, nextRecipes);
+            if (asked == query) (results, recipeResults, savedMealResults) = (nextResults, nextRecipes, nextSaved);
             choicesFailed = false;
             if (error == ChoicesReadFailed) error = null;
             if (!households.Any(h => h.Id == householdId)) householdId = households.FirstOrDefault()?.Id ?? "";
@@ -643,8 +705,9 @@
         {
             var found = string.IsNullOrWhiteSpace(asked) ? await Foods.RecentAsync() : await Foods.SearchAsync(asked);
             var foundRecipes = await Foods.SearchRecipesAsync(asked);
+            var foundSaved = await Foods.SearchSavedMealsAsync(asked);
             if (asked != query || started != generation) return;
-            (results, recipeResults) = (found, foundRecipes);
+            (results, recipeResults, savedMealResults) = (found, foundRecipes, foundSaved);
             if (error == SearchFailed) error = null;
         }
         catch (Exception x) when (x is not OperationCanceledException)
@@ -654,6 +717,7 @@
             LogReadFailed(Logger, "food search", x.GetType().Name);
             results = [];
             recipeResults = [];
+            savedMealResults = [];
             error = SearchFailed;
         }
 
@@ -1192,6 +1256,45 @@
         _ => "An online source",
     };
 
+    private void StartSavingMeal(string mealCode)
+    {
+        error = status = null;
+        savingMeal = mealCode;
+        savedMealName = MealName(mealCode);
+    }
+
+    /// <summary>Saves the meal's entries as shown, in their order, as a saved meal.</summary>
+    private Task SaveMealAsync(IReadOnlyList<FoodLogEntryRow> mealEntries) => RunAsync(async () =>
+    {
+        var name = savedMealName.Trim();
+        await Foods.SaveMealAsync(name, [.. mealEntries.Select(e => e.Id)]);
+        if (!Current) return;
+        savingMeal = null;
+        savedMealName = "";
+        status = $"Saved {name}. Find it under Add food to log it again.";
+    });
+
+    /// <summary>Logs every item of a saved meal in the meal chosen under Add food, on the day shown.</summary>
+    private Task LogSavedMealAsync(SavedMeal saved) => RunAsync(async () =>
+    {
+        var into = meal;
+        await Foods.LogSavedMealAsync(saved.Meal.Id, into, date);
+        if (!Current) return;
+        status = $"Logged {saved.Meal.Name} in {MealName(into).ToLowerInvariant()}.";
+    });
+
+    private Task DeleteSavedMealAsync(string id) => RunAsync(async () =>
+    {
+        await Foods.DeleteSavedMealAsync(id);
+        if (!Current) return;
+        confirmDeleteMeal = null;
+        status = "Saved meal deleted.";
+    });
+
+    private static string ItemsText(SavedMeal saved) => !saved.Complete
+        ? $"{saved.Items.Count} of {saved.Meal.ItemCount} items synced so far"
+        : saved.Items.Count == 1 ? "1 item" : $"{saved.Items.Count} items";
+
     private Task DeleteAsync(string id) => RunAsync(async () =>
     {
         await Foods.DeleteAsync(id);
@@ -1328,7 +1431,8 @@
 
     private static string AmountText(FoodLogEntryRow entry)
     {
-        if (entry.Quantity is not { } quantity) return entry.EntryMethod == "quick_add" ? "Quick add" : "";
+        // Only a quick add has no amount; one logged again from a saved meal is still one.
+        if (entry.Quantity is not { } quantity) return entry.EntryMethod is "quick_add" or SavedMeals.SavedMealEntry ? "Quick add" : "";
         var number = quantity.ToString("0.##", CultureInfo.CurrentCulture);
         return entry.QuantityUnit switch
         {

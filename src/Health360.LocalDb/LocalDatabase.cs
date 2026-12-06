@@ -44,9 +44,27 @@ public sealed partial class LocalDatabase(
     // The Connect calls not yet finished (guarded by gate), so DisposeAsync can stop them before closing.
     private Task? connecting;
 
+    // Re-triggers uploads the SDK dropped while sync is started (guarded by gate); see NudgeUploadsAsync.
+    private CancellationTokenSource? nudging;
+    private Task? nudge;
+
     private bool disposed;
 
     public PowerSyncDatabase Db => db;
+
+    /// <summary>
+    /// Whether this database has completed a sync since it was last cleared, so its rows are the signed-in user's
+    /// whole data set. It asks the database (<c>powersync_last_synced_at()</c>, the check PowerSync itself uses at
+    /// launch) rather than <c>CurrentStatus.HasSynced</c>, which PowerSync.Common 1.0.0 can carry over from the
+    /// previous user: after a disconnect, the old sync stream's last status event (with that user's last sync time)
+    /// can still be applied after <c>DisconnectAndClear</c> has reset the status, and <c>HasSynced</c> is never reset
+    /// again until the next clear.
+    /// </summary>
+    public static async Task<bool> HasSyncedAsync(IPowerSyncDatabase db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return (await db.Get<Uploads.CountRow>("SELECT powersync_last_synced_at() IS NOT NULL AS N").ConfigureAwait(false)).N != 0;
+    }
 
     /// <summary>
     /// Binds the database to <paramref name="userId"/>, then starts syncing as them. Returns once sync has
@@ -64,6 +82,11 @@ public sealed partial class LocalDatabase(
             await BindAsync(userId).ConfigureAwait(false);
             started = db.Connect(connector, new PowerSyncConnectionOptions(retryDelayMs: RetryDelayMs));
             connecting = connecting is { IsCompleted: false } earlier ? Task.WhenAll(earlier, started) : started;
+            if (nudging is null)
+            {
+                nudging = new CancellationTokenSource();
+                nudge = NudgeUploadsAsync(nudging.Token);
+            }
         }
         finally
         {
@@ -80,6 +103,44 @@ public sealed partial class LocalDatabase(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Starting sync failed ({Error}); PowerSync retries on the next connect")]
     private static partial void LogConnectFailed(ILogger logger, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Checking for unsent writes failed ({Error}); checking again shortly")]
+    private static partial void LogNudgeFailed(ILogger logger, string error);
+
+    /// <summary>
+    /// While sync is started, asks PowerSync every <see cref="RetryDelayMs"/> to upload if writes are waiting.
+    /// PowerSync.Common 1.0.0 drops an upload request that arrives while an upload pass is finishing: the pass has
+    /// already found the queue empty, and <c>TriggerCrudUpload</c> ignores requests until it ends. Nothing asks again,
+    /// so that write stays unsent, while connected, until the next local write or reconnect (1.0.1 queues the request
+    /// instead). Asking is a no-op while a pass runs or while disconnected, and nothing is asked with an empty queue,
+    /// so a pass that has nothing to send (it still requests a write checkpoint) never starts from here.
+    /// </summary>
+    private async Task NudgeUploadsAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(RetryDelayMs));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    if (db.SyncStreamImplementation is { } sync && await Uploads.PendingUploadCountAsync(db).ConfigureAwait(false) > 0)
+                    {
+                        sync.TriggerCrudUpload();
+                    }
+                }
+                // Anything, the SDK's own cancellations included, while sync is still meant to run: the loop must keep
+                // going, and stopping must not inherit its failure.
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+                {
+                    LogNudgeFailed(logger ?? (ILogger)NullLogger.Instance, e.GetType().Name);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
 
     /// <summary>
     /// Makes sure the database belongs to <paramref name="userId"/> before anything reads or syncs it,
@@ -171,10 +232,20 @@ public sealed partial class LocalDatabase(
     /// (PowerSync.Common 1.0.0, <c>ConnectionManager.CheckedConnectInternal</c>). A Disconnect landing in
     /// the same gap is overtaken, but once the connect is registered a Disconnect ends it, whether it is
     /// still starting or retrying offline, so disconnecting until it has finished stops it without
-    /// waiting for the network. Call with the gate held.
+    /// waiting for the network. It stops <see cref="NudgeUploadsAsync"/> first. Call with the gate held.
     /// </summary>
     private async Task StopSyncAsync()
     {
+        if (nudging is not null)
+        {
+            await nudging.CancelAsync().ConfigureAwait(false);
+            // However the loop ended, sync must still stop and the account's data still be cleared.
+            await nudge!.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            nudging.Dispose();
+            nudging = null;
+            nudge = null;
+        }
+
         await db.Disconnect().ConfigureAwait(false);
         while (connecting is { IsCompleted: false } pending)
         {
