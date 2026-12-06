@@ -148,9 +148,11 @@ public static class Scoring
     {
         ArgumentNullException.ThrowIfNull(summary);
         var failures = new List<string>();
-        if (summary.Cases < EvalSet.ExitCriterionCases)
+        // Photos with no label add nothing to the headline accuracies, so they don't count toward the 50.
+        var labels = summary.CaseScores.Count(c => c.ExpectedReadable);
+        if (labels < EvalSet.ExitCriterionCases)
         {
-            failures.Add($"{summary.Cases} verified photos scored; the exit criterion needs at least {EvalSet.ExitCriterionCases}.");
+            failures.Add($"{labels} verified photos with a label scored; the exit criterion needs at least {EvalSet.ExitCriterionCases}.");
         }
 
         foreach (var field in summary.Headline)

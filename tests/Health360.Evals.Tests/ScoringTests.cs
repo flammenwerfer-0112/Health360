@@ -142,7 +142,17 @@ public sealed class ScoringTests
         var failures = Scoring.ExitCriterionFailures(Scoring.Score(cases, results));
 
         Assert.Single(failures);
-        Assert.Contains("49 verified photos", failures[0], StringComparison.Ordinal);
+        Assert.Contains("49 verified photos with a label", failures[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Photos_without_a_label_do_not_count_toward_the_fifty()
+    {
+        var cases = Enumerable.Range(0, 49).Select(i => Labels.Case($"c{i}", Labels.Cereal()))
+            .Append(Labels.Case("front", Labels.NoLabel())).ToList();
+        var results = cases.Select(c => Labels.Result(c.Id, c.Expected)).ToList();
+
+        Assert.Contains("49 verified photos with a label", Assert.Single(Scoring.ExitCriterionFailures(Scoring.Score(cases, results))), StringComparison.Ordinal);
     }
 
     [Fact]

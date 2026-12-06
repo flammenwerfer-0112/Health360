@@ -128,11 +128,10 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact]
-    public async Task Run_without_verified_photos_calls_nothing_and_says_what_is_missing()
+    public async Task Run_without_verified_photos_calls_nothing_and_fails()
     {
-        Assert.Equal(0, await Run("run"));
-        Assert.Contains("No photos to run", output.ToString(), StringComparison.Ordinal);
-        Assert.Equal(1, await Run("run", "--require-exit"));
+        Assert.Equal(1, await Run("run"));
+        Assert.Contains("No photos to run", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -141,6 +140,31 @@ public sealed class CommandTests : IDisposable
         Assert.Equal(2, await Run("frobnicate"));
         Assert.Equal(2, await Run("run", "--concurrency", "0"));
         Assert.Equal(2, await Run("add"));
+        Assert.Equal(2, await LabelOcrCommand.RunAsync(["check", "--dir"], output, error, Ct));
+    }
+
+    [Fact]
+    public async Task Add_refuses_a_file_name_with_nothing_to_make_an_id_from()
+    {
+        File.WriteAllBytes(Path.Combine(inbox.Path, "___.jpg"), TestJpegs.Plain());
+
+        Assert.Equal(1, await Run("add", inbox.Path));
+        Assert.Empty(EvalSet.Load(Manifest).Cases);
+        Assert.Contains("Rename the file", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_baseline_sharing_no_photos_with_the_run_fails_the_comparison()
+    {
+        File.WriteAllBytes(Path.Combine(inbox.Path, "cereal.jpg"), TestJpegs.Plain());
+        await Run("add", inbox.Path);
+        var added = Assert.Single(EvalSet.Load(Manifest).Cases);
+        EvalSet.Save(Manifest, new EvalManifest(1, [added with { Verified = true, Expected = Labels.Cereal() }]));
+        var run = Write("run.json", added, Labels.Cereal());
+        var stale = Write("stale.json", added with { Sha256 = new string('b', 64) }, Labels.Cereal());
+
+        Assert.Equal(1, await Run("score", run, "--baseline", stale));
+        Assert.Contains("shares no scored photos", output.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

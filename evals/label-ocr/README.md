@@ -86,7 +86,7 @@ folder (every photo matches its hash and carries no metadata) without calling th
    dotnet run --project evals/Health360.Evals -- label-ocr draft /tmp/draft.json
    ```
 
-5. Check the set (no API calls; CI does this too):
+5. Check the set (no API calls; CI does this too). Photos with no label don't count toward the 50:
 
    ```sh
    dotnet run --project evals/Health360.Evals -- label-ocr check --require-exit
@@ -106,15 +106,18 @@ A call that never reaches the model (a bad key, the network, a rate limit) fails
 about accuracy; refusals and invalid answers are the model's and count as missed values. `label-ocr score results.json` scores a saved run again (after correcting an expected value, say) without calling the
 API.
 
-The **AI evals** workflow (`.github/workflows/evals.yml`) runs the same thing in GitHub Actions: by hand (Actions,
-AI evals, Run workflow, with an optional model), and on pull requests that change the label prompt, schema, model
-settings or this folder. It needs a repository secret named `ANTHROPIC_API_KEY` (Settings, Secrets and variables,
-Actions); without it, it only checks the set. The report goes to the job summary and the readings to an artifact.
+The **AI evals** workflow (`.github/workflows/evals.yml`) runs the same thing in GitHub Actions when started by
+hand (Actions, AI evals, Run workflow, on the branch to test, with an optional model). The live run uses the `evals`
+environment: create it under Settings, Environments, add the `ANTHROPIC_API_KEY` secret there, and add yourself as a
+required reviewer, so no branch's code gets the key without your approval. Pull requests that change the label
+prompt, schema, output reading, label checks or this folder get only the offline check, plus a reminder to run the
+live eval before merging. The report goes to the job summary and the readings to an artifact.
 
 Once a run is good, make it the baseline: copy its results file to `evals/label-ocr/baseline.json` and commit it. Later
 runs fail if a headline value's accuracy, or the share of hallucinated values, gets worse by more than `--max-drop`
 percentage points (default 2, about one value in 50: model output varies a little from run to run). Both runs are
-scored on the photos they share, against today's expected values.
+scored on the photos they share, against today's expected values; a baseline that shares no photos with the run
+fails the comparison. A run with no verified photos fails too: nothing measured is not a pass.
 
 ## How it scores
 
@@ -124,7 +127,7 @@ scored on the photos they share, against today's expected values.
 - **Wrong, missed, hallucinated.** A wrong value is a misread. A missed one is `null` where the label prints a value,
   which the prompt allows when unsure, and the user then types it. A hallucinated one is a value where the label prints
   none, such as a kJ figure calculated from kcal: the prompt forbids it, so it gets its own regression check.
-- **Exit criterion.** At least 50 verified photos, and 90% exact on each of `servingSize`, `energyKcal`, `protein`,
+- **Exit criterion.** At least 50 verified photos with a label (no-label photos don't count), and 90% exact on each of `servingSize`, `energyKcal`, `protein`,
   `carbohydrate` and `fat`. A failed call, or a label read as unreadable, counts as missing every value.
 - **Doubtful-value flags.** The confirm screen marks values the label checks (`LabelChecks`, in Domain) doubt.
   Recall is the share of misread numbers they flagged; precision the share of flagged numbers that were misread. A

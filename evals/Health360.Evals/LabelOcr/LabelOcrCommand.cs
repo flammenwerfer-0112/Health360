@@ -43,10 +43,10 @@ public static class LabelOcrCommand
             return 2;
         }
 
-        var folder = options.Get("dir") ?? DefaultFolder();
-        var manifestPath = Path.Combine(folder, "manifest.json");
         try
         {
+            var folder = options.Get("dir") ?? DefaultFolder();
+            var manifestPath = Path.Combine(folder, "manifest.json");
             return options.Command switch
             {
                 "add" => Add(options, folder, manifestPath, output, error),
@@ -87,6 +87,13 @@ public static class LabelOcrCommand
         foreach (var file in Directory.EnumerateFiles(source).Where(IsJpegName).Order(StringComparer.Ordinal))
         {
             var id = IdFrom(Path.GetFileNameWithoutExtension(file));
+            if (id.Length == 0)
+            {
+                error.WriteLine($"{Path.GetFileName(file)}: the file name has no letters or digits (a-z, 0-9) to make an id from. Rename the file.");
+                failed++;
+                continue;
+            }
+
             var jpeg = EvalPhotos.Prepare(File.ReadAllBytes(file), out var problem);
             if (jpeg is null)
             {
@@ -129,10 +136,12 @@ public static class LabelOcrCommand
         }
 
         var verified = manifest.Cases.Count(c => c.Verified);
-        output.WriteLine($"{manifest.Cases.Count} photos, {verified} verified, {problems.Count} problems.");
-        if (options.Flag("require-exit") && verified < EvalSet.ExitCriterionCases)
+        // Photos with no label add nothing to the headline accuracies, so they don't count toward the 50.
+        var labels = manifest.Cases.Count(c => c.Verified && c.Expected?.Readable == true);
+        output.WriteLine($"{manifest.Cases.Count} photos, {verified} verified ({labels} with a label), {problems.Count} problems.");
+        if (options.Flag("require-exit") && labels < EvalSet.ExitCriterionCases)
         {
-            error.WriteLine($"The exit criterion needs at least {EvalSet.ExitCriterionCases} verified photos.");
+            error.WriteLine($"The exit criterion needs at least {EvalSet.ExitCriterionCases} verified photos with a label.");
             return 1;
         }
 
@@ -156,8 +165,9 @@ public static class LabelOcrCommand
             .ToList();
         if (cases.Count == 0)
         {
-            output.WriteLine("No photos to run: add photos and mark their expected values verified (evals/label-ocr/README.md).");
-            return options.Flag("require-exit") ? 1 : 0;
+            // Nothing measured is not a pass.
+            error.WriteLine("No photos to run: add photos and mark their expected values verified (evals/label-ocr/README.md).");
+            return 1;
         }
 
         var configuration = new ConfigurationBuilder()
@@ -239,7 +249,9 @@ public static class LabelOcrCommand
                 var shared = results.Cases.Where(r => baseline.Cases.Any(b => b.Id == r.Id && b.PhotoSha256 == r.PhotoSha256)).ToList();
                 var current = Scoring.Score(manifest.Cases, shared);
                 var before = Scoring.Score(manifest.Cases, baseline.Cases.Where(b => shared.Any(r => r.Id == b.Id)));
-                regressions = Scoring.Regressions(current, before, options.Double("max-drop", 2));
+                regressions = current.Cases == 0
+                    ? ["The run shares no scored photos with the baseline, so nothing was compared. Replace the baseline with a run on the current photos."]
+                    : Scoring.Regressions(current, before, options.Double("max-drop", 2));
                 baselineNote = $"Baseline {Path.GetFileName(baselinePath)} ({baseline.RequestedModel ?? "unknown model"}, {baseline.StartedAt:yyyy-MM-dd}), compared on {current.Cases} shared photos, allowing {options.Double("max-drop", 2).ToString(CultureInfo.InvariantCulture)} points of noise.";
             }
             else
