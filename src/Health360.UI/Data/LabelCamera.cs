@@ -42,7 +42,11 @@ public interface ILabelCamera
     /// <summary>False where the app has no in-app camera; the scan then uses the system camera, if any.</summary>
     bool IsAvailable { get; }
 
-    Task<LabelShot> TakeAsync();
+    /// <summary>
+    /// Opens the camera and waits for the member. Cancelling closes it and ends as <see cref="LabelShot.Cancelled"/>,
+    /// so a scan that is reset or left doesn't leave the camera open.
+    /// </summary>
+    Task<LabelShot> TakeAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>For hosts without an in-app camera (and tests that don't need one).</summary>
@@ -50,7 +54,7 @@ public sealed class NoLabelCamera : ILabelCamera
 {
     public bool IsAvailable => false;
 
-    public Task<LabelShot> TakeAsync() => Task.FromResult(LabelShot.NoCamera);
+    public Task<LabelShot> TakeAsync(CancellationToken cancellationToken) => Task.FromResult(LabelShot.NoCamera);
 }
 
 /// <summary>A rectangle in a view's or an image's coordinates.</summary>

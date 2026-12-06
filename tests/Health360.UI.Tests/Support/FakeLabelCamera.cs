@@ -11,9 +11,28 @@ public sealed class FakeLabelCamera : ILabelCamera
 
     public int Shots { get; private set; }
 
-    public Task<LabelShot> TakeAsync()
+    /// <summary>When set, the camera stays "open" until it completes or the scan cancels it.</summary>
+    public TaskCompletionSource? Gate { get; set; }
+
+    /// <summary>The token of the last shot, to see whether the scan closed the camera.</summary>
+    public CancellationToken LastToken { get; private set; }
+
+    public async Task<LabelShot> TakeAsync(CancellationToken cancellationToken)
     {
         Shots++;
-        return Task.FromResult(Next);
+        LastToken = cancellationToken;
+        if (Gate is { } gate)
+        {
+            try
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return LabelShot.Cancelled;
+            }
+        }
+
+        return Next;
     }
 }

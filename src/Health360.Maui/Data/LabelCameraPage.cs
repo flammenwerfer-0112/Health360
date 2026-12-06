@@ -1,5 +1,6 @@
 using BarcodeScanning;
 using Health360.UI.Data;
+using Microsoft.Extensions.Logging;
 
 namespace Health360.Maui.Data;
 
@@ -11,18 +12,30 @@ namespace Health360.Maui.Data;
 /// </summary>
 internal sealed class LabelCameraPage : ContentPage
 {
+    // How long Take photo waits for a frame before saying it couldn't take one (a camera that stopped delivering).
+    private static readonly TimeSpan FrameWait = TimeSpan.FromSeconds(5);
+
+    // The exception's type only: never the frame or anything from it.
+    private static readonly Action<ILogger, string, Exception?> EncodeFailed =
+        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(1, "LabelFrameFailed"), "Label camera couldn't turn the frame into a photo: {Error}");
+
     private const string Tips = "Fit the whole nutrition table, serving size included, inside the frame. Hold the camera straight on, with even light and no glare.";
 
     private readonly TaskCompletionSource<byte[]?> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CameraFacing facing;
+    private readonly ILogger logger;
     private readonly CameraView camera;
     private readonly Label hint;
     private readonly Button take;
-    private bool closing, capturing;
+    private bool closing, waitingForFrame, encoding;
 
-    public LabelCameraPage(CameraFacing facing)
+    // Bumped on each Take photo, so a timeout from an earlier attempt doesn't end a later one.
+    private int attempt;
+
+    public LabelCameraPage(CameraFacing facing, ILogger logger)
     {
         this.facing = facing;
+        this.logger = logger;
         Title = "Photograph a label";
         BackgroundColor = Colors.Black;
         camera = new CameraView
@@ -91,6 +104,9 @@ internal sealed class LabelCameraPage : ContentPage
         base.OnDisappearing();
     }
 
+    /// <summary>Closes the page without a photo, as Cancel does (the scan was reset or left).</summary>
+    public void Cancel() => _ = CloseAsync(null);
+
     protected override bool OnBackButtonPressed()
     {
         _ = CloseAsync(null);
@@ -99,16 +115,34 @@ internal sealed class LabelCameraPage : ContentPage
 
     private void Take()
     {
-        if (closing || capturing)
+        if (closing || waitingForFrame || encoding)
         {
             return;
         }
 
-        capturing = true;
+        waitingForFrame = true;
         take.IsEnabled = false;
         hint.Text = "Hold still…";
         // The next frame the camera delivers comes back through OnImageCaptured; one is enough.
         camera.ForceFrameCapture = true;
+        var current = ++attempt;
+        Dispatcher.DispatchDelayed(FrameWait, () =>
+        {
+            if (closing || current != attempt || !waitingForFrame)
+            {
+                return;
+            }
+
+            waitingForFrame = false;
+            camera.ForceFrameCapture = false;
+            Retry("The camera didn't send a picture. Try again, or cancel and choose a photo.");
+        });
+    }
+
+    private void Retry(string message)
+    {
+        take.IsEnabled = true;
+        hint.Text = message;
     }
 
     private async void Captured(object? sender, OnImageCapturedEventArg e)
@@ -116,12 +150,15 @@ internal sealed class LabelCameraPage : ContentPage
         // Raised on the main thread; ForceFrameCapture keeps capturing until it is turned off.
         camera.ForceFrameCapture = false;
         var image = e.Image;
-        if (closing || !capturing)
+        // One frame per tap: any other the camera had already queued is dropped before anything is done with it.
+        if (closing || !waitingForFrame)
         {
             image.Dispose();
             return;
         }
 
+        waitingForFrame = false;
+        encoding = true;
         byte[]? jpeg = null;
         try
         {
@@ -129,10 +166,12 @@ internal sealed class LabelCameraPage : ContentPage
         }
         catch (Exception x) when (x is not OutOfMemoryException)
         {
-            // The frame couldn't be turned into a photo (nothing about it is logged); the member can try again.
+            // The member can try again; only the kind of failure is logged.
+            EncodeFailed(logger, x.GetType().Name, null);
         }
         finally
         {
+            encoding = false;
             image.Dispose();
         }
 
@@ -143,9 +182,7 @@ internal sealed class LabelCameraPage : ContentPage
 
         if (jpeg is null)
         {
-            capturing = false;
-            take.IsEnabled = true;
-            hint.Text = "Couldn't take the photo. Try again, or cancel and choose a photo.";
+            Retry("Couldn't take the photo. Try again, or cancel and choose a photo.");
             return;
         }
 
