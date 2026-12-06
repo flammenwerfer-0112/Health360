@@ -86,6 +86,17 @@ public static partial class EvalSet
         }
     }
 
+    /// <summary>Whether a path is a symbolic link, junction or other reparse point (false when it doesn't exist).</summary>
+    /// <param name="path">The path to look at.</param>
+    /// <returns>True for a link.</returns>
+    public static bool IsLink(string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists || Directory.Exists(path)
+            ? info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+            : info.LinkTarget is not null;
+    }
+
     /// <summary>Writes the manifest to a temporary file and moves it into place, so an interrupted save leaves the old manifest whole.</summary>
     /// <param name="path">The manifest path.</param>
     /// <param name="manifest">The manifest to save.</param>
@@ -113,6 +124,13 @@ public static partial class EvalSet
     {
         ArgumentNullException.ThrowIfNull(manifest);
         var problems = new List<string>();
+        if (folder is not null && IsLink(Path.Combine(folder, "photos")))
+        {
+            // Photos read through a link could sit anywhere, so don't read them at all.
+            problems.Add("photos is a link. It must be a plain folder in the eval set.");
+            folder = null;
+        }
+
         if (manifest.Version != CurrentVersion)
         {
             problems.Add($"version must be {CurrentVersion}.");
@@ -188,7 +206,7 @@ public static partial class EvalSet
                 {
                     var info = new FileInfo(entry);
                     var relative = $"photos/{Path.GetRelativePath(photos, entry).Replace('\\', '/')}";
-                    if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    if (IsLink(entry))
                     {
                         found.Add($"{relative} is a link. The photos folder holds only photos the 'add' command wrote.");
                     }
@@ -196,7 +214,14 @@ public static partial class EvalSet
                     {
                         pending.Push(entry);
                     }
-                    else if (relative != "photos/.gitkeep" && !listed.Contains(Path.GetFullPath(entry)))
+                    else if (relative == "photos/.gitkeep")
+                    {
+                        if (info.Length != 0)
+                        {
+                            found.Add("photos/.gitkeep must be empty.");
+                        }
+                    }
+                    else if (!listed.Contains(Path.GetFullPath(entry)))
                     {
                         found.Add($"{relative} isn't in the manifest. Add photos with the 'add' command, which strips them.");
                     }

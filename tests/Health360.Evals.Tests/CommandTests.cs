@@ -65,6 +65,19 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Add_does_not_write_over_a_file_the_manifest_does_not_list()
+    {
+        File.WriteAllBytes(Path.Combine(inbox.Path, "oats.jpg"), TestJpegs.WithGps());
+        Directory.CreateDirectory(Path.Combine(set.Path, "photos"));
+        File.WriteAllText(Path.Combine(set.Path, "photos", "oats.jpg"), "someone else's file");
+
+        Assert.Equal(1, await Run("add", inbox.Path));
+        Assert.Contains("isn't in the manifest", error.ToString(), StringComparison.Ordinal);
+        Assert.Equal("someone else's file", File.ReadAllText(Path.Combine(set.Path, "photos", "oats.jpg")));
+        Assert.Empty(EvalSet.Load(Manifest).Cases);
+    }
+
+    [Fact]
     public async Task Check_requires_fifty_verified_photos_for_the_exit_criterion()
     {
         Assert.Equal(0, await Run("check"));

@@ -130,6 +130,31 @@ public sealed class EvalSetTests
     }
 
     [Fact]
+    public void A_linked_photos_folder_and_a_non_empty_gitkeep_are_reported()
+    {
+        using var dir = new TempDir();
+        using var elsewhere = new TempDir();
+        var path = Path.Combine(dir.Path, "manifest.json");
+        File.WriteAllText(path, """{"version":1,"cases":[]}""");
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(dir.Path, "photos"), elsewhere.Path);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+        {
+            Assert.Skip($"This machine can't create symbolic links: {e.Message}");
+        }
+
+        Assert.Equal(["photos is a link. It must be a plain folder in the eval set."], EvalSet.Problems(EvalSet.Load(path), dir.Path));
+
+        Directory.Delete(Path.Combine(dir.Path, "photos"));
+        Directory.CreateDirectory(Path.Combine(dir.Path, "photos"));
+        File.WriteAllBytes(Path.Combine(dir.Path, "photos", ".gitkeep"), TestJpegs.WithGps());
+
+        Assert.Equal(["photos/.gitkeep must be empty."], EvalSet.Problems(EvalSet.Load(path), dir.Path));
+    }
+
+    [Fact]
     public void Saving_leaves_no_temporary_file_behind()
     {
         using var dir = new TempDir();

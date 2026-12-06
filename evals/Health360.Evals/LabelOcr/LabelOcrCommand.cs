@@ -88,6 +88,11 @@ public static class LabelOcrCommand
 
         var manifest = EvalSet.Load(manifestPath);
         var cases = manifest.Cases.ToList();
+        if (EvalSet.IsLink(Path.Combine(folder, "photos")))
+        {
+            throw new EvalSetException("photos is a link. It must be a plain folder in the eval set, so photos aren't written elsewhere.");
+        }
+
         Directory.CreateDirectory(Path.Combine(folder, "photos"));
         var failed = 0;
         foreach (var file in Directory.EnumerateFiles(source).Where(IsJpegName).Order(StringComparer.Ordinal))
@@ -122,7 +127,16 @@ public static class LabelOcrCommand
                 continue;
             }
 
-            File.WriteAllBytes(Path.Combine(folder, EvalSet.PhotoPath(id)), jpeg);
+            var destination = Path.Combine(folder, EvalSet.PhotoPath(id));
+            if (File.Exists(destination) || EvalSet.IsLink(destination))
+            {
+                // A file the manifest doesn't list (or a link) already sits there; don't write through or over it.
+                error.WriteLine($"{Path.GetFileName(file)}: {EvalSet.PhotoPath(id)} already exists but isn't in the manifest. Remove it and add again.");
+                failed++;
+                continue;
+            }
+
+            File.WriteAllBytes(destination, jpeg);
             cases.Add(new EvalCase(id, EvalSet.PhotoPath(id), sha, format, conditions.Length == 0 ? null : conditions));
             output.WriteLine($"{id}: added, metadata stripped.");
         }
