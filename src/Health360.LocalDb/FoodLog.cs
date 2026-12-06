@@ -221,7 +221,7 @@ public static class FoodLibrary
     }
 
     /// <summary>
-    /// Fires now and after every change to what the Food tab offers: the profile's households, the household foods and recipes,
+    /// Fires now and after every change to what the Food tab offers: the profile's households and saved meals, the household foods and recipes,
     /// whether written here or synced from another device. The caller reloads its choices.
     /// </summary>
     public static IAsyncEnumerable<WorkoutLog.ChangeStamp[]> WatchChoices(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
@@ -232,8 +232,10 @@ public static class FoodLibrary
             "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM households) || " +
             "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM foods WHERE household_id IS NOT NULL) || " +
             "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM recipes) || " +
-            "(SELECT count(*) || ':' || coalesce(max(updated_at), '') FROM recipe_ingredients) AS Stamp",
-            [profileId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
+            "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM recipe_ingredients) || " +
+            "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM saved_meals WHERE profile_id = ?) || " +
+            "(SELECT count(*) || ':' || coalesce(max(updated_at), '') FROM saved_meal_items WHERE profile_id = ?) AS Stamp",
+            [profileId, profileId, profileId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
     public static Task<FoodRow?> GetAsync(IPowerSyncDatabase db, string id)
@@ -565,21 +567,23 @@ public static class FoodLog
     /// When an entry was logged: now for today; noon on another day, so an entry added for yesterday sorts within
     /// that day.
     /// </summary>
-    private static string LoggedAt(DateOnly date, TimeProvider clock)
+    private static string LoggedAt(DateOnly date, TimeProvider clock) => Timestamps.Utc(LoggedAtInstant(date, clock));
+
+    /// <summary>The instant <see cref="LoggedAt"/> writes.</summary>
+    internal static DateTimeOffset LoggedAtInstant(DateOnly date, TimeProvider clock)
     {
         var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         if (date == today)
         {
-            return Timestamps.UtcNow(clock);
+            return clock.GetUtcNow();
         }
 
         var zone = clock.LocalTimeZone;
         var noon = date.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Unspecified);
-        var utc = TimeZoneInfo.ConvertTimeToUtc(noon, zone);
-        return new DateTimeOffset(utc, TimeSpan.Zero).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(noon, zone), TimeSpan.Zero);
     }
 
-    private static void CheckMeal(string meal)
+    internal static void CheckMeal(string meal)
     {
         if (!Meals.Contains(meal))
         {
@@ -598,9 +602,9 @@ public static class FoodLog
         return json.ToJsonString();
     }
 
-    private static string Trim(string text, int max) => text.Trim() is var t && t.Length > max ? t[..max] : t;
+    internal static string Trim(string text, int max) => text.Trim() is var t && t.Length > max ? t[..max] : t;
 
-    private static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    internal static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
 /// <summary>Reads the nutrient maps and portion lists synced rows store as JSON text, tolerating malformed values.</summary>
