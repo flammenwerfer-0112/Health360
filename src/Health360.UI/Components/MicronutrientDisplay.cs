@@ -45,11 +45,17 @@ public static class MicronutrientDisplay
 
     /// <summary>
     /// An amount in the nutrient's unit, with two decimals below 1, one below 10 and none above, trailing zeros
-    /// dropped ("0.89 mg", "2.4 µg", "1,500 mg").
+    /// dropped ("0.89 mg", "2.4 µg", "1,500 mg"); a positive amount below that is "&lt;0.01 mg".
     /// </summary>
     public static string Amount(Nutrient nutrient, double value)
     {
         var magnitude = Math.Abs(value);
+        // A listed trace amount isn't shown as 0, which would read like a nutrient no entry listed.
+        if (value > 0 && Rounding.RoundTo(value, 2) == 0)
+        {
+            return "<" + Amount(nutrient, 0.01, 2);
+        }
+
         return Amount(nutrient, value, magnitude < 1 ? 2 : magnitude < 10 ? 1 : 0);
     }
 

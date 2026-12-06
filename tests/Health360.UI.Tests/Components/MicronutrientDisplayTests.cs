@@ -14,6 +14,8 @@ public class MicronutrientDisplayTests
     [InlineData(2.45, "2.5 mg")]
     [InlineData(1500, "1,500 mg")]
     [InlineData(2300.4, "2,300 mg")]
+    [InlineData(0.004, "<0.01 mg")]
+    [InlineData(0, "0 mg")]
     public void Amounts_are_rounded_by_size(double value, string expected) =>
         Assert.Equal(expected, MicronutrientDisplay.Amount(Nutrient.Sodium, value));
 
