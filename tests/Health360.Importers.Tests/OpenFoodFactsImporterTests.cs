@@ -128,7 +128,8 @@ public sealed class OpenFoodFactsImporterTests
             var result = await racing;
             await secondTx.CommitAsync(Ct);
 
-            Assert.Equal(new OpenFoodFactsImportResult(0, 0, 1, 0), result);
+            // Counted as a basis change, although the import couldn't see the row when it started.
+            Assert.Equal(new OpenFoodFactsImportResult(0, 0, 0, 1), result);
             await using var check = new NpgsqlCommand(
                 "select basis, energy_100 from public.foods where source = 'open_food_facts' and external_id = @code", first);
             check.Parameters.AddWithValue("code", code);

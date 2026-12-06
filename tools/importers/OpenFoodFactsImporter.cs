@@ -77,32 +77,45 @@ public static class OpenFoodFactsImporter
                 batch.BatchCommands.Add(Upsert(food));
             }
 
-            await using var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            do
+            // Products left untouched although nothing read beforehand differed: identical, or inserted meanwhile by a
+            // concurrent import with the other basis, which only a later statement can see.
+            var untouched = new List<OpenFoodFactsFood>();
+            await using (var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                var index = 0;
+                do
                 {
-                    continue;
-                }
+                    if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        index++;
+                        continue;
+                    }
 
-                if (reader.GetBoolean(1))
-                {
-                    basisChanged++;
+                    if (reader.GetBoolean(1))
+                    {
+                        basisChanged++;
+                    }
+                    else if (reader.IsDBNull(0))
+                    {
+                        untouched.Add(chunk[index]);
+                    }
+                    else if (reader.GetBoolean(0))
+                    {
+                        inserted++;
+                    }
+                    else
+                    {
+                        updated++;
+                    }
+
+                    index++;
                 }
-                else if (reader.IsDBNull(0))
-                {
-                    unchanged++;
-                }
-                else if (reader.GetBoolean(0))
-                {
-                    inserted++;
-                }
-                else
-                {
-                    updated++;
-                }
+                while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
             }
-            while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
+
+            var raced = untouched.Count == 0 ? 0 : await CountOtherBasisAsync(connection, tx, untouched, cancellationToken).ConfigureAwait(false);
+            basisChanged += raced;
+            unchanged += untouched.Count - raced;
         }
 
         await using (var command = new NpgsqlCommand(DatasetSql, connection, tx))
@@ -116,6 +129,21 @@ public static class OpenFoodFactsImporter
         return new OpenFoodFactsImportResult(inserted, updated, unchanged, basisChanged);
     }
 
+    private static async Task<int> CountOtherBasisAsync(
+        NpgsqlConnection connection, NpgsqlTransaction tx, List<OpenFoodFactsFood> foods, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            select count(*)::int from unnest(@external_ids, @bases) as u(external_id, basis)
+            join public.foods f on f.source = 'open_food_facts' and f.external_id = u.external_id and f.basis <> u.basis
+            """, connection, tx);
+        command.Parameters.AddWithValue("external_ids", NpgsqlDbType.Array | NpgsqlDbType.Text, foods.Select(f => f.ExternalId).ToArray());
+        command.Parameters.AddWithValue("bases", NpgsqlDbType.Array | NpgsqlDbType.Text, foods.Select(Basis).ToArray());
+        return (int)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
+    }
+
+    private static string Basis(OpenFoodFactsFood food) => food.Basis == FoodBasis.Volume ? "ml" : "g";
+
     private static NpgsqlBatchCommand Upsert(OpenFoodFactsFood food)
     {
         var command = new NpgsqlBatchCommand(UpsertSql);
@@ -123,7 +151,7 @@ public static class OpenFoodFactsImporter
         command.Parameters.AddWithValue("barcode", food.Barcode);
         command.Parameters.AddWithValue("name", food.Name);
         command.Parameters.Add(new NpgsqlParameter("brand", NpgsqlDbType.Text) { Value = (object?)food.Brand ?? DBNull.Value });
-        command.Parameters.AddWithValue("basis", NpgsqlDbType.Text, food.Basis == FoodBasis.Volume ? "ml" : "g");
+        command.Parameters.AddWithValue("basis", NpgsqlDbType.Text, Basis(food));
         AddNumber(command, "energy_100", food.Energy100);
         AddNumber(command, "protein_100", food.Protein100);
         AddNumber(command, "carbohydrate_100", food.Carbohydrate100);

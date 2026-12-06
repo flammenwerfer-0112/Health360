@@ -400,6 +400,9 @@
         string Basis, double? Serving, string Gtin, string PerText, double? Per, BarcodeSource? Source);
 
     private Prefill? prefill;
+    // The brand an Open Food Facts match filled in. A label photo doesn't read the brand, so it stays through a label
+    // fill, and its attribution with it while the field still shows it.
+    private string? offBrand;
     private bool keepServing = true;
 
     // The fields a label reading filled in that the label checks found suspect. A field is highlighted only while it
@@ -1013,10 +1016,12 @@
 
     /// <summary>
     /// Open Food Facts data is on screen, as an offered match or as values filled in under New food (which stay through
-    /// a later lookup of the same code that finds nothing), so its attribution is shown with it.
+    /// a later lookup of the same code that finds nothing, and its brand through a label fill), so its attribution is
+    /// shown with it.
     /// </summary>
     private bool ListsOpenFoodFacts =>
-        offeredMatch?.Source == BarcodeSource.OpenFoodFacts || prefill?.Source == BarcodeSource.OpenFoodFacts;
+        offeredMatch?.Source == BarcodeSource.OpenFoodFacts || prefill?.Source == BarcodeSource.OpenFoodFacts ||
+        (offBrand is { Length: > 0 } brand && foodBrand == brand);
 
     private static string Listed(BarcodeMatch match) =>
         $"{SourceName(match.Source)} lists this" + (match.Name.Length > 0 ? $" as {match.Name}" : " without a name");
@@ -1049,6 +1054,7 @@
             BlankForm.KeepServing);
         SetForm(next);
         prefill = null;
+        offBrand = null;
         labelSuspect = new HashSet<LabelFormField>();
         return current.Barcode == app.Barcode;
     }
@@ -1100,6 +1106,7 @@
         keepServing = true;
         foodName = match.Name;
         foodBrand = match.Brand ?? "";
+        offBrand = match.Source == BarcodeSource.OpenFoodFacts ? match.Brand : null;
         foodBarcode = code;
         foodPer = "100";
         foodBasis = FoodBases.Code(match.Basis);
@@ -1231,6 +1238,7 @@
         SetForm(BlankForm);
         appForm = BlankForm;
         prefill = null;
+        offBrand = null;
         offeredMatch = null;
         labelSuspect = new HashSet<LabelFormField>();
     }

@@ -351,6 +351,37 @@ public sealed class LabelScanTests : AppTestContext
         Assert.Empty(cut.FindAll("#label-note"));
     }
 
+    [Fact]
+    public async Task An_open_food_facts_brand_kept_through_a_label_fill_keeps_its_attribution_until_changed()
+    {
+        App.BarcodeSources.Add(new FoundSource(new Health360.Contracts.Nutrition.BarcodeMatch(
+            Health360.Contracts.Nutrition.BarcodeSource.OpenFoodFacts, "36000291452", "00036000291452", "Tomato soup", "Acme",
+            FoodBasis.Mass, 40, 1, 7, 1, null)));
+        var cut = await ReadAsync(new LabelReadResult(LabelReadStatus.Read, Cereal, []));
+        cut.WaitForAssertion(() => cut.Find("#label-fill"), Wait);
+        await TypeAsync(cut, "#food-barcode", "036000291452");
+        await SubmitAsync(cut, "#look-up-barcode");
+        cut.WaitForAssertion(() => Assert.Equal("Acme", Value(cut, "#new-food-brand")), Wait);
+
+        // The label replaces the values but not the brand, which a label photo doesn't read: its credit stays.
+        await ClickAsync(cut, "#label-fill");
+        cut.WaitForAssertion(() => Assert.Equal("Oat Crunch", Value(cut, "#new-food-name")), Wait);
+        Assert.Equal("Acme", Value(cut, "#new-food-brand"));
+        cut.Find("#off-attribution");
+
+        await TypeAsync(cut, "#new-food-brand", "Oaty");
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("#off-attribution")), Wait);
+    }
+
+    /// <summary>An online barcode source that finds one product.</summary>
+    private sealed class FoundSource(Health360.Contracts.Nutrition.BarcodeMatch match) : IBarcodeOnlineSource
+    {
+        public Health360.Contracts.Nutrition.BarcodeSource Source => match.Source;
+
+        public Task<BarcodeStepResult> FindAsync(string gtin, CancellationToken cancellationToken) =>
+            Task.FromResult(BarcodeStepResult.Found(match));
+    }
+
     /// <summary>An online barcode source that answers "not found" once its gate opens.</summary>
     private sealed class GatedSource : IBarcodeOnlineSource
     {
