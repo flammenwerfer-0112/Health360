@@ -5,8 +5,9 @@ name: AI evals
 # Pull requests that touch the label prompt, schema, output reading, label checks or the eval set get the offline
 # check only, with no secret in the job. The live run, which costs money and needs the key, runs only when started
 # by hand (Actions, AI evals, Run workflow), in the `evals` environment: keep ANTHROPIC_API_KEY as a secret of that
-# environment and give it a required reviewer, so no branch's code gets the key without an approval. The key is
-# passed to the live-run step alone, never to the build.
+# environment and limit the environment's deployment branches to main, so only merged code gets the key (required
+# reviewers need GitHub Enterprise on a private repository). The key is passed to the live-run step alone, never to
+# the build.
 on:
   workflow_dispatch:
     inputs:
@@ -54,7 +55,7 @@ jobs:
         run: dotnet run --project evals/Health360.Evals -c Release --no-build -- label-ocr check
       - name: Reminder
         if: github.event_name == 'pull_request'
-        run: echo "::notice::This change can affect label OCR accuracy. Run the AI evals workflow on this branch before merging (Actions, AI evals, Run workflow)."
+        run: echo "::notice::This change can affect label OCR accuracy. Run the label OCR eval locally before merging (dotnet run --project evals/Health360.Evals -- label-ocr run; see evals/label-ocr/README.md)."
 
   live:
     name: Label OCR eval (live API)
