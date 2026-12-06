@@ -49,10 +49,14 @@ public static class MicronutrientDisplay
     /// </summary>
     public static string Amount(Nutrient nutrient, double value)
     {
-        ArgumentNullException.ThrowIfNull(nutrient);
         var magnitude = Math.Abs(value);
-        var decimals = magnitude < 1 ? 2 : magnitude < 10 ? 1 : 0;
-        var number = Rounding.RoundTo(value, decimals).ToString("#,0.##", CultureInfo.InvariantCulture);
+        return Amount(nutrient, value, magnitude < 1 ? 2 : magnitude < 10 ? 1 : 0);
+    }
+
+    private static string Amount(Nutrient nutrient, double value, int decimals)
+    {
+        ArgumentNullException.ThrowIfNull(nutrient);
+        var number = Rounding.RoundTo(value, decimals).ToString("#,0.###", CultureInfo.InvariantCulture);
         var unit = nutrient.Unit switch
         {
             NutrientUnit.Microgram => "µg",
@@ -116,8 +120,17 @@ public static class MicronutrientDisplay
         ArgumentNullException.ThrowIfNull(line);
         var upper = line.Dri.Upper!;
         var name = Name(line.Nutrient);
-        var logged = Logged(line);
         var limit = Amount(line.Nutrient, upper.Amount);
+        // The check uses stored values, so a total just above the limit can round to it; show up to three decimals to
+        // tell them apart (2,300.4 mg above 2,300 mg).
+        var amount = line.Amount!.Value;
+        var shown = Amount(line.Nutrient, amount);
+        for (var decimals = 1; shown == limit && decimals <= 3; decimals++)
+        {
+            shown = Amount(line.Nutrient, amount, decimals);
+        }
+
+        var logged = $"{(line.IsLowerBound ? "at least " : "")}{shown}";
         return upper.Kind == DriUpperKind.Cdrr
             ? $"{name}: {logged}, above {limit}. The National Academies advise reducing intake above this level (chronic disease risk reduction intake)."
             : $"{name}: {logged}, above the tolerable upper intake level of {limit}.";

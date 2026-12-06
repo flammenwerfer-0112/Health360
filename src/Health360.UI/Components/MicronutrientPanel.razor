@@ -51,23 +51,25 @@
         <p id="micro-summary">@met of @lines.Count at or above the recommended intake; @(lines.Count - listed) not listed by any entry.</p>
         <details class="chart-table" id="micro-details">
             <summary>All vitamins and minerals</summary>
-            <table class="dri-table" id="micro-table">
-                <thead><tr><th scope="col">Nutrient</th><th scope="col">@(period == Week ? "Daily average" : "Logged")</th><th scope="col">Reference</th><th scope="col">Share</th></tr></thead>
-                <tbody>
-                    @foreach (var line in lines)
-                    {
-                        <tr data-nutrient="@line.Nutrient.Code" class="@(line.Upper == UpperStatus.Above ? "dri-above" : "")">
-                            <th scope="row">@MicronutrientDisplay.Name(line.Nutrient)</th>
-                            <td>@MicronutrientDisplay.Logged(line)</td>
-                            <td>@MicronutrientDisplay.Recommended(line.Dri)</td>
-                            <td>
-                                <span class="dri-bar" aria-hidden="true"><span style="@($"width: {Width(line)}%")"></span></span>
-                                @MicronutrientDisplay.Share(line)@(line.Upper == UpperStatus.Above ? " · above upper level" : "")
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+            <div class="dri-scroll">
+                <table class="dri-table" id="micro-table">
+                    <thead><tr><th scope="col">Nutrient</th><th scope="col">@(period == Week ? "Daily average" : "Logged")</th><th scope="col">Reference</th><th scope="col">Share</th></tr></thead>
+                    <tbody>
+                        @foreach (var line in lines)
+                        {
+                            <tr data-nutrient="@line.Nutrient.Code" class="@(line.Upper == UpperStatus.Above ? "dri-above" : "")">
+                                <th scope="row">@MicronutrientDisplay.Name(line.Nutrient)</th>
+                                <td>@MicronutrientDisplay.Logged(line)</td>
+                                <td>@MicronutrientDisplay.Recommended(line.Dri)</td>
+                                <td>
+                                    <span class="dri-bar" aria-hidden="true"><span style="@($"width: {Width(line)}%")"></span></span>
+                                    @MicronutrientDisplay.Share(line)@(line.Upper == UpperStatus.Above ? " · above upper level" : "")
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         </details>
         @if (lines.Any(l => l.IsLowerBound))
         {

@@ -921,7 +921,13 @@ p.suspect {
     font-weight: 600;
 }
 
-/* Vitamins and minerals panel (MicronutrientPanel). */
+/* Vitamins and minerals panel (MicronutrientPanel). The table keeps its rows on one line and scrolls sideways
+   inside the card on narrow screens. */
+.dri-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
 .dri-table td {
     white-space: nowrap;
 }
