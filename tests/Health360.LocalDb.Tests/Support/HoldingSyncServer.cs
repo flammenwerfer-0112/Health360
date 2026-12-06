@@ -5,19 +5,26 @@ namespace Health360.LocalDb.Tests.Support;
 
 /// <summary>
 /// A stand-in PowerSync endpoint that accepts every connection and never answers, so a sync client that dials it stays
-/// connecting until it gives up. It counts the connections made and the ones the client still holds open: once sync is
-/// stopped, the client has closed every one and dials no more. That is what "sync stopped" means on the wire, which
-/// the SDK's status flags can lag behind. Connections are numbered in the order they arrive, so a test can tell the
-/// first one apart from the rest.
+/// connecting until it gives up. It counts the sync requests made and the ones the client still holds open: once sync
+/// is stopped, the client has closed every one and sends no more. That is what "sync stopped" means on the wire, which
+/// the SDK's status flags can lag behind.
+/// <para>
+/// A request is a connection the client has written to. A connection that never carries a request isn't one: .NET's
+/// HttpClient finishes dialling a connection even when the request that asked for it is cancelled first, and parks it
+/// idle in its pool (about 75 s: the 1 min <c>PooledConnectionIdleTimeout</c> plus the pool's cleanup interval). Such a
+/// socket sends nothing, no credentials included, and nothing can use it once its sync stream is gone, so it isn't
+/// sync. <see cref="Accepted"/> still counts it.
+/// </para>
 /// </summary>
 public sealed class HoldingSyncServer : IAsyncDisposable
 {
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource stop = new();
     private readonly Task accepting;
-    private readonly List<bool> held = []; // by arrival; true while the client holds it open (guarded by itself)
+    private readonly object gate = new();
     private int accepted;
-    private int open;
+    private int requests;
+    private int openRequests;
 
     public HoldingSyncServer()
     {
@@ -28,47 +35,40 @@ public sealed class HoldingSyncServer : IAsyncDisposable
 
     public Uri Url { get; }
 
-    /// <summary>Connections the client has made so far.</summary>
+    /// <summary>TCP connections the client has made so far, with or without a request on them.</summary>
     public int Accepted => Volatile.Read(ref accepted);
 
-    /// <summary>Connections the client still holds open.</summary>
-    public int Open => Volatile.Read(ref open);
-
-    /// <summary>Waits until the client has made at least <paramref name="count"/> connections, or <paramref name="timeout"/> passes.</summary>
-    public async Task<bool> AcceptedAtLeastAsync(int count, TimeSpan timeout, CancellationToken cancellationToken)
+    /// <summary>Sync requests the client has sent so far.</summary>
+    public int Requests
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (Accepted < count && DateTime.UtcNow < deadline)
+        get
         {
-            await Task.Delay(20, cancellationToken);
-        }
-
-        return Accepted >= count;
-    }
-
-    /// <summary>Connections from the <paramref name="first"/>th (0-based, by arrival) on that the client still holds open.</summary>
-    public int OpenFrom(int first)
-    {
-        lock (held)
-        {
-            return held.Skip(first).Count(h => h);
+            lock (gate)
+            {
+                return requests;
+            }
         }
     }
 
-    /// <summary>
-    /// Waits until the client has closed every connection from the <paramref name="first"/>th (0-based, by arrival) on,
-    /// or <paramref name="timeout"/> passes.
-    /// </summary>
-    public async Task<bool> AllClosedAsync(TimeSpan timeout, CancellationToken cancellationToken, int first = 0)
+    /// <summary>Sync requests whose connection the client still holds open.</summary>
+    public int OpenRequests
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (OpenFrom(first) > 0 && DateTime.UtcNow < deadline)
+        get
         {
-            await Task.Delay(20, cancellationToken);
+            lock (gate)
+            {
+                return openRequests;
+            }
         }
-
-        return OpenFrom(first) == 0;
     }
+
+    /// <summary>Waits until the client has sent at least <paramref name="count"/> sync requests, or <paramref name="timeout"/> passes.</summary>
+    public Task<bool> RequestsAtLeastAsync(int count, TimeSpan timeout, CancellationToken cancellationToken) =>
+        WaitUntilAsync(() => Requests >= count, timeout, cancellationToken);
+
+    /// <summary>Waits until the client has closed the connection of every sync request, or <paramref name="timeout"/> passes.</summary>
+    public Task<bool> AllRequestsClosedAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        WaitUntilAsync(() => OpenRequests == 0, timeout, cancellationToken);
 
     public async ValueTask DisposeAsync()
     {
@@ -85,27 +85,31 @@ public sealed class HoldingSyncServer : IAsyncDisposable
         stop.Dispose();
     }
 
+    private static async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20, cancellationToken);
+        }
+
+        return condition();
+    }
+
     private async Task AcceptAsync()
     {
         while (!stop.IsCancellationRequested)
         {
             var client = await listener.AcceptTcpClientAsync(stop.Token);
-            int index;
-            lock (held)
-            {
-                index = held.Count;
-                held.Add(true);
-            }
-
             Interlocked.Increment(ref accepted);
-            Interlocked.Increment(ref open);
-            _ = HoldAsync(client, index);
+            _ = HoldAsync(client);
         }
     }
 
     // Reads and ignores the request, never replying, until the client closes the connection.
-    private async Task HoldAsync(TcpClient client, int index)
+    private async Task HoldAsync(TcpClient client)
     {
+        var carriedRequest = false;
         using (client)
         {
             var buffer = new byte[4096];
@@ -114,6 +118,15 @@ public sealed class HoldingSyncServer : IAsyncDisposable
                 var stream = client.GetStream();
                 while (await stream.ReadAsync(buffer, stop.Token) > 0)
                 {
+                    if (!carriedRequest)
+                    {
+                        carriedRequest = true;
+                        lock (gate)
+                        {
+                            requests++;
+                            openRequests++;
+                        }
+                    }
                 }
             }
             catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException)
@@ -121,11 +134,12 @@ public sealed class HoldingSyncServer : IAsyncDisposable
             }
         }
 
-        lock (held)
+        if (carriedRequest)
         {
-            held[index] = false;
+            lock (gate)
+            {
+                openRequests--;
+            }
         }
-
-        Interlocked.Decrement(ref open);
     }
 }
