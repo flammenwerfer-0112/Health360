@@ -86,6 +86,38 @@ public sealed class SyncStateTests : IAsyncLifetime
         }
     }
 
+    // A refresh whose read finished before an account clear can still be applied after it; the clear's own status
+    // event then queues a refresh that reads the cleared database. Polling is frozen here, so only that event can
+    // correct the badge.
+    [Fact]
+    public async Task AnAccountClearResetsHasSyncedThroughItsOwnStatusEvent()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "health360-ui-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var db = new LeftoverStatusDatabase(new PowerSyncDatabaseOptions
+        {
+            Database = new SQLOpenOptions { DbFilename = Path.Combine(directory, "test.db") },
+            Schema = AppSchema.Schema,
+        });
+        try
+        {
+            await db.Init();
+            await using var sync = new SyncState(db, new App.NoWriter(), new FrozenClock(), NullLogger<SyncState>.Instance);
+
+            await db.Execute("INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, datetime())");
+            db.ApplyLeftover(new SyncStatus(new SyncStatusOptions { HasSynced = true, LastSyncedAt = DateTime.UtcNow }));
+            await Until(() => sync.HasSynced);
+
+            await db.DisconnectAndClear();
+            await Until(() => !sync.HasSynced);
+        }
+        finally
+        {
+            await db.Close();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task RetryWithoutAConnectionKeepsTheEntry()
     {
@@ -98,6 +130,23 @@ public sealed class SyncStateTests : IAsyncLifetime
     }
 
     /// <summary>Applies a status event as PowerSync's own listener does, standing in for one the SDK applies late.</summary>
+    /// <summary>A clock whose timers never fire, so the pending-count poll runs only once, at start.</summary>
+    private sealed class FrozenClock : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new NeverTimer();
+
+        private sealed class NeverTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class LeftoverStatusDatabase(PowerSyncDatabaseOptions options) : PowerSyncDatabase(options)
     {
         public void ApplyLeftover(SyncStatus status)
