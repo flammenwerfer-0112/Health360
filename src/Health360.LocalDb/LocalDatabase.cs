@@ -129,7 +129,9 @@ public sealed partial class LocalDatabase(
                         sync.TriggerCrudUpload();
                     }
                 }
-                catch (Exception e) when (e is not OperationCanceledException)
+                // Anything, the SDK's own cancellations included, while sync is still meant to run: the loop must keep
+                // going, and stopping must not inherit its failure.
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
                 {
                     LogNudgeFailed(logger ?? (ILogger)NullLogger.Instance, e.GetType().Name);
                 }
@@ -237,7 +239,8 @@ public sealed partial class LocalDatabase(
         if (nudging is not null)
         {
             await nudging.CancelAsync().ConfigureAwait(false);
-            await nudge!.ConfigureAwait(false);
+            // However the loop ended, sync must still stop and the account's data still be cleared.
+            await nudge!.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             nudging.Dispose();
             nudging = null;
             nudge = null;
