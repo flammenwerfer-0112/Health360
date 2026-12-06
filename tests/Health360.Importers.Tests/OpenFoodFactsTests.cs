@@ -82,7 +82,7 @@ public class OpenFoodFactsTests
                 ["barcode already read"] = 1, // the UPC-A again as an EAN-13: the first one wins
                 ["basis unknown"] = 1, // an oil sold by the litre
                 ["energy over 900 kcal per 100"] = 1, // kJ typed into the kcal field
-                ["macronutrient over 100 g per 100 g"] = 1,
+                ["macronutrient over what 100 g or ml can hold"] = 1,
                 ["no energy"] = 1,
                 ["no name"] = 1,
                 ["not a JSON product"] = 1,

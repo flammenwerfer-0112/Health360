@@ -88,9 +88,6 @@ public static partial class OpenFoodFacts
     private const int MaxBrandLength = 120;
     private const double MaxPortionAmount = 100000;
 
-    /// <summary>The most grams of one nutrient 100 ml can hold: no food or drink is denser than 2 g/ml.</summary>
-    private const double MaxWeighed100Ml = 200;
-
     private const decimal Milligrams = 1_000m;
     private const decimal Micrograms = 1_000_000m;
 
@@ -193,7 +190,7 @@ public static partial class OpenFoodFacts
     /// a filtered country, a code that isn't a valid GTIN or is a restricted circulation number (a store's own code,
     /// such as a weighed deli item, which other stores reuse), no name or one over 200 characters, an unknown basis
     /// (<see cref="OpenFoodFactsRules.Basis"/>), no energy or more than 900 kcal per 100, or more than 100 g of
-    /// protein, carbohydrate or fat per 100 g (<see cref="OpenFoodFactsRules.IsPlausible"/>). A weighed nutrient over
+    /// protein, carbohydrate or fat per 100 g, or 200 g per 100 ml (<see cref="OpenFoodFactsRules.IsPlausible"/>). A weighed nutrient over
     /// 100 g per 100 g, or 200 g per 100 ml, is dropped from a product otherwise kept, and counted.
     /// </summary>
     internal static OpenFoodFactsFood? Map(string line, OpenFoodFactsFilter filter, OpenFoodFactsTally tally, out string? reason)
@@ -264,7 +261,7 @@ public static partial class OpenFoodFacts
         var fat = OpenFoodFactsRules.Amount(n?.Number("fat_100g"));
         if (!OpenFoodFactsRules.IsPlausible(basis, energy, protein, carbohydrate, fat))
         {
-            reason = energy > OpenFoodFactsRules.MaxEnergy100 ? "energy over 900 kcal per 100" : "macronutrient over 100 g per 100 g";
+            reason = energy > OpenFoodFactsRules.MaxEnergy100 ? "energy over 900 kcal per 100" : "macronutrient over what 100 g or ml can hold";
             return null;
         }
 
@@ -276,8 +273,7 @@ public static partial class OpenFoodFacts
                 continue;
             }
 
-            // 100 g can't hold more than 100 g of anything; 100 ml of a food no denser than 2 g/ml, not more than 200.
-            if (grams > (basis == FoodBasis.Mass ? 100 : MaxWeighed100Ml) || Scale(grams, factor) is not { } amount)
+            if (grams > OpenFoodFactsRules.MaxWeighed100(basis) || Scale(grams, factor) is not { } amount)
             {
                 tally.NutrientsDropped++;
                 continue;

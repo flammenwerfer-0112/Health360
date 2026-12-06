@@ -64,12 +64,21 @@ public static partial class OpenFoodFactsRules
 
     /// <summary>
     /// Whether a product's values are possible at all, or a data-entry error: energy over 900 kcal per 100 (usually kJ
-    /// typed as kcal, or per-serving values scaled by the wrong amount), or more than 100 g of protein, carbohydrate
-    /// or fat in 100 g. Both the live lookup and the import treat a product that fails as not found.
+    /// typed as kcal, or per-serving values scaled by the wrong amount), or more of protein, carbohydrate or fat than
+    /// 100 of the basis can hold (<see cref="MaxWeighed100"/>). Both the live lookup and the import treat a product
+    /// that fails as not found.
     /// </summary>
-    public static bool IsPlausible(FoodBasis basis, double? energy, double? protein, double? carbohydrate, double? fat) =>
-        !(energy > MaxEnergy100)
-        && (basis != FoodBasis.Mass || !(protein > 100 || carbohydrate > 100 || fat > 100));
+    public static bool IsPlausible(FoodBasis basis, double? energy, double? protein, double? carbohydrate, double? fat)
+    {
+        var max = MaxWeighed100(basis);
+        return !(energy > MaxEnergy100) && !(protein > max || carbohydrate > max || fat > max);
+    }
+
+    /// <summary>
+    /// The most grams of one nutrient 100 of the basis can hold: 100 g in 100 g, and 200 g in 100 ml, since no food or
+    /// drink is denser than 2 g/ml.
+    /// </summary>
+    public static double MaxWeighed100(FoodBasis basis) => basis == FoodBasis.Mass ? 100 : 200;
 
     /// <summary>A finite, non-negative amount, or null.</summary>
     public static double? Amount(double? value) => value is { } v && double.IsFinite(v) && v >= 0 ? v : null;

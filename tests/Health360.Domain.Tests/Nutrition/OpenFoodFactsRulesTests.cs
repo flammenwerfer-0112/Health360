@@ -56,6 +56,8 @@ public class OpenFoodFactsRulesTests
     [InlineData(FoodBasis.Mass, 400d, 100.1, null, null, false)]
     [InlineData(FoodBasis.Mass, 400d, null, 120d, null, false)]
     [InlineData(FoodBasis.Volume, 400d, null, 120d, null, true)] // 100 ml of a syrup can hold more than 100 g
+    [InlineData(FoodBasis.Volume, 400d, null, 200d, null, true)]
+    [InlineData(FoodBasis.Volume, 400d, null, null, 250d, false)] // but no drink is denser than 2 g/ml
     public void Impossible_values_are_implausible(FoodBasis basis, double? energy, double? protein, double? carbohydrate, double? fat, bool expected) =>
         Assert.Equal(expected, OpenFoodFactsRules.IsPlausible(basis, energy, protein, carbohydrate, fat));
 }
