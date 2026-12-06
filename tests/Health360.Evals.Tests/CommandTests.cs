@@ -78,6 +78,23 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Adding_a_listed_photo_again_restores_it_when_missing_and_refuses_when_changed()
+    {
+        File.WriteAllBytes(Path.Combine(inbox.Path, "oats.jpg"), TestJpegs.WithGps());
+        Assert.Equal(0, await Run("add", inbox.Path));
+        var photo = Path.Combine(set.Path, "photos", "oats.jpg");
+
+        File.Delete(photo);
+        Assert.Equal(0, await Run("add", inbox.Path));
+        Assert.Equal(0, await Run("check"));
+
+        File.WriteAllText(photo, "changed");
+        Assert.Equal(1, await Run("add", inbox.Path));
+        Assert.Contains("no longer matches", error.ToString(), StringComparison.Ordinal);
+        Assert.Equal("changed", File.ReadAllText(photo));
+    }
+
+    [Fact]
     public async Task Check_requires_fifty_verified_photos_for_the_exit_criterion()
     {
         Assert.Equal(0, await Run("check"));
