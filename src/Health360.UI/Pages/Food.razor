@@ -108,13 +108,13 @@
                         </div>
                         <div class="inline">
                             <button type="submit" class="primary" id="save-meal" disabled="@busy">Save meal</button>
-                            <button type="button" class="secondary" @onclick="() => savingMeal = null">Cancel</button>
+                            <button type="button" class="secondary" disabled="@mealSaving" @onclick="() => savingMeal = null">Cancel</button>
                         </div>
                     </form>
                 }
                 else
                 {
-                    <button type="button" class="secondary" id="@($"save-meal-{meal}")" aria-label="@($"Save {MealName(meal).ToLowerInvariant()} as a meal")"
+                    <button type="button" class="secondary" id="@($"save-meal-{meal}")" disabled="@mealSaving" aria-label="@($"Save {MealName(meal).ToLowerInvariant()} as a meal")"
                             @onclick="() => StartSavingMeal(meal)">Save as meal</button>
                 }
             </section>
@@ -419,6 +419,9 @@
     // The meal whose entries are being saved as a saved meal, and the name typed for it; the saved meal awaiting a
     // delete confirmation.
     private string? savingMeal, confirmDeleteMeal;
+
+    // A saved-meal save in progress, which owns the draft until it finishes; other work (a barcode lookup) doesn't lock it.
+    private bool mealSaving;
     private string savedMealName = "";
     private string recipeAmount = "1", recipeUnit = "serving";
     private string quickName = "", quickEnergy = "", quickProtein = "", quickCarbohydrate = "", quickFat = "";
@@ -1239,6 +1242,8 @@
 
     private void StartSavingMeal(string mealCode)
     {
+        // A save in progress owns the draft until it finishes, so its completion can't close a newer one.
+        if (mealSaving) return;
         error = status = null;
         savingMeal = mealCode;
         savedMealName = MealName(mealCode);
@@ -1248,7 +1253,16 @@
     private Task SaveMealAsync(IReadOnlyList<FoodLogEntryRow> mealEntries) => RunAsync(async () =>
     {
         var name = savedMealName.Trim();
-        await Foods.SaveMealAsync(name, [.. mealEntries.Select(e => e.Id)]);
+        mealSaving = true;
+        try
+        {
+            await Foods.SaveMealAsync(name, [.. mealEntries.Select(e => e.Id)]);
+        }
+        finally
+        {
+            mealSaving = false;
+        }
+
         if (!Current) return;
         savingMeal = null;
         savedMealName = "";
