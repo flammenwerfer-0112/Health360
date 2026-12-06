@@ -23,6 +23,7 @@ An all-in-one app for planning and reaching health and fitness goals: nutrition 
 - [ADR 0002: .NET MAUI Blazor Hybrid and ASP.NET Core](docs/adr/0002-dotnet-maui-blazor.md): the current stack. Platforms: Android and Windows.
 - [ADR 0003: SVG charts](docs/adr/0003-svg-charts.md): shared Razor SVG charts.
 - [ADR 0004: Barcode scanner](docs/adr/0004-barcode-scanner.md): camera barcode scanning in the MAUI app.
+- [ADR 0005: Label camera](docs/adr/0005-label-camera.md): the in-app camera with a framing guide for label OCR.
 - [ADR 0001: language and stack](docs/adr/0001-language-and-stack.md) (superseded by ADR 0002)
 - [AGENTS.md](AGENTS.md): conventions, build and test commands for contributors and coding agents.
 

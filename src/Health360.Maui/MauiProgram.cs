@@ -24,6 +24,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<ISessionStore, SecureSessionStore>();
         builder.Services.AddSingleton<IPhotoCapture, MauiPhotoCapture>();
         builder.Services.AddSingleton<IBarcodeScanner, MauiBarcodeScanner>();
+        builder.Services.AddSingleton<ILabelCamera, MauiLabelCamera>();
         builder.Services.AddSingleton<IRestNotifications, MauiRestNotifications>();
         builder.Services.AddMauiLocalDatabase();
         builder.Services.AddApiClient();
