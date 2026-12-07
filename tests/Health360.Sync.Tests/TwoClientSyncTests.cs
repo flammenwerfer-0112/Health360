@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using Health360.Contracts.Training;
 using Health360.Domain.Training;
 using Health360.Domain.Units;
@@ -169,7 +170,7 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         var row = await Wait.ForAsync(
             () => A2.Db.Get<ProfileRow>("SELECT unit_prefs AS UnitPrefs, height_cm AS HeightCm FROM profiles"),
             r => r.HeightCm > 100);
-        Assert.Equal("""{"load":"lb"}""", System.Text.Json.Nodes.JsonNode.Parse(row.UnitPrefs!)!.ToJsonString());
+        Assert.Equal("""{"load":"lb"}""", JsonNode.Parse(row.UnitPrefs!)!.ToJsonString());
         Assert.Equal(177.8, row.HeightCm!.Value, 10);
         Assert.Empty(await FailedAsync(A1, fx.Alex.ProfileId));
     }
@@ -356,6 +357,41 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         // Retrying sends the saved edit again; the value is still gone, so it stays quarantined.
         Assert.Equal(RetryResult.Rejected, await Uploads.RetryFailedUploadAsync(A1.Db, failed.Id, A1.Writer, TimeProvider.System, TestContext.Current.CancellationToken));
         Assert.Single(await FailedAsync(A1, id));
+    }
+
+    // ADR 0006. A1's upload of a new weigh-in reaches the server, but A1 never hears back, so the write is still in its
+    // queue. A2 receives the weigh-in and deletes it. When A1 retries, its upsert of the same id used to put the deleted
+    // row back on every device; now the server skips it, and the row stays deleted everywhere.
+    [Fact]
+    public async Task ARetriedInsertDoesNotBringBackARowAnotherDeviceDeleted()
+    {
+        await A1.DrainAsync();
+        await A1.DisconnectAsync();
+        var id = await A1.AddWeightAsync(83);
+        var queued = await A1.Db.Get<string>("SELECT data FROM ps_crud WHERE json_extract(data, '$.id') = ?", [id]);
+        var data = (JsonObject)JsonNode.Parse(queued)!["data"]!;
+        // The first attempt, whose answer was lost: it went out exactly as Uploads would send it.
+        await A1.Writer.PutAsync("measurements", id, Uploads.ToServerRow("measurements", data), TestContext.Current.CancellationToken);
+        Assert.Equal(1, await A1.PendingAsync());
+
+        await A2.SyncedAsync("measurements", id);
+        await A2.Db.Execute("DELETE FROM measurements WHERE id = ?", [id]);
+        await A2.DrainAsync();
+        Assert.Empty(await FailedAsync(A2, id));
+
+        await A1.ConnectAsync();
+        await A1.DrainAsync();
+        // Accepted, not quarantined: there is nothing for the user to retry or discard.
+        Assert.Empty(await FailedAsync(A1, id));
+        // The server's state wins on A1 too.
+        await Wait.ForAsync(async () => await IdsAsync(A1, "SELECT id AS Id FROM measurements WHERE id = ?", id), ids => ids.Length == 0);
+
+        // A marker written after the retry coming back to A2 means A2 has caught up past it: the weigh-in stayed deleted.
+        var marker = await A1.AddWeightAsync(84);
+        await A1.DrainAsync();
+        await A2.SyncedAsync("measurements", marker);
+        Assert.Empty(await IdsAsync(A2, "SELECT id AS Id FROM measurements WHERE id = ?", id));
+        Assert.Empty(await IdsAsync(A1, "SELECT id AS Id FROM measurements WHERE id = ?", id));
     }
 
     [Fact]
