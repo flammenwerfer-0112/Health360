@@ -1,5 +1,6 @@
 using Bunit;
 using Health360.LocalDb;
+using Health360.UI.Data;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -295,6 +296,35 @@ public sealed class CardioTests : AppTestContext
         // The waiting estimate stopped and asked for the times again, and no render ever showed an estimate without them.
         Assert.Contains(log.Renders, m => m.Contains(TimesClearedAlert, StringComparison.Ordinal));
         Assert.DoesNotContain(log.Renders, m => m.Contains("cardio-estimate", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_estimate_survives_refreshes_that_do_not_change_it_and_clears_when_its_weight_does()
+    {
+        var cut = await CardioAsync();
+        await TypeAsync(cut, "#cardio-duration", "30");
+        await TypeAsync(cut, "#cardio-average", "150");
+        await ClickAsync(cut, "#preview-cardio");
+        cut.WaitForAssertion(() => cut.Find(".cardio-estimate"), Wait);
+
+        // Unrelated measurements arrive, as from another device; each one refreshes the page.
+        var body = Services.GetRequiredService<BodyData>();
+        for (var i = 1; i <= 5; i++)
+        {
+            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnChanged() => changed.TrySetResult();
+            body.Changed += OnChanged;
+            await App.Database.SeedMeasurementAsync($"0192f0c0-0000-7000-8000-0000000000d{i}", ProfileId, "circ_hip", 90 + i, "cm", 90 + i, "2026-10-29");
+            await changed.Task.WaitAsync(Wait, Xunit.TestContext.Current.CancellationToken);
+            body.Changed -= OnChanged;
+
+            // The page's refresh was queued before this empty turn, so it has started by the time the turn ends.
+            await Renderer.Dispatcher.InvokeAsync(() => { });
+            cut.Find(".cardio-estimate");
+        }
+
+        await App.Database.SeedMeasurementAsync("0192f0c0-0000-7000-8000-0000000000c2", ProfileId, "weight", 90, "kg", 90, "2026-10-30");
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".cardio-estimate")), Wait);
     }
 
     [Fact]

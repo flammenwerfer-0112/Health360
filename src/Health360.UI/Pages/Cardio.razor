@@ -224,6 +224,7 @@
             zoneResets++;
             saved = false;
             status = error = null;
+            preview = null;
             if (currentId is not null)
             {
                 var draft = CardioJson.ParseDraft(await Workouts.ReadStateAsync("cardio"));
@@ -244,11 +245,11 @@
             }
         }
 
-        preview = null;
         var dateForInputs = StartedOn();
         var profile = Body.Profile(dateForInputs);
         if (profile is null || currentId is null || Body.Failed || !zonesReady)
         {
+            preview = null;
             loading = false;
             if (Body.Failed)
             {
@@ -277,6 +278,7 @@
                 {
                     status = "Zones changed. Enter your watch times again using these boundaries.";
                     clearedZoneTimes++;
+                    preview = null;
                 }
 
                 zoneMinutes = new string[loaded?.Zones.Count ?? 0];
@@ -291,12 +293,14 @@
                 restoring = null;
             }
             physiology = CardioPhysiology.From(profile);
+            KeepPreviewIfUnchanged(physiology);
             if (error is PhysiologyFailed or ZonesFailed or StillLoading) error = null;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             if (refresh == generation && !disposed)
             {
+                preview = null;
                 error = ZonesFailed;
             }
         }
@@ -310,8 +314,20 @@
         }
     }
 
+    // A refresh runs on every synced change to body data, the profile or zones, often with nothing new for this session, so the estimate the user asked for
+    // stays unless the refreshed inputs would change anything in it.
+    private void KeepPreviewIfUnchanged(CardioPhysiology current)
+    {
+        if (preview is { } shown && (CardioEnergy.Errors(shown.Entry, zones).Count > 0
+            || CardioJson.Serialize(CardioEnergy.Estimate(shown.Entry, current, zones)) != CardioJson.Serialize(shown)))
+        {
+            preview = null;
+        }
+    }
+
     private async Task ActivityChangedAsync(ChangeEventArgs e)
     {
+        preview = null;
         activityCode = e.Value as string ?? CardioEnergy.Activities[0].Code;
         await RefreshAsync();
         await FormChangedAsync();
@@ -395,7 +411,7 @@
         }
         catch (ArgumentException) { return Workouts.Today; }
     }
-    private async Task DatesChangedAsync() { await RefreshAsync(); await FormChangedAsync(); }
+    private async Task DatesChangedAsync() { preview = null; await RefreshAsync(); await FormChangedAsync(); }
     private async Task TimeChangedAsync(ChangeEventArgs e) { endTime = e.Value as string ?? ""; await DatesChangedAsync(); }
 
     private CardioEntry Entry() => new(activityCode, (Number(minutes) ?? 0) * 60, Number(averageHr), Number(maxHr),
