@@ -29,11 +29,11 @@ Deferred on purpose, not missed:
 
 ## What the scaffold contains
 
-- `global.json` pins the .NET SDK exactly (the current LTS line, with `rollForward: disable`). Dependabot proposes each new patch of the same feature band as a pull request (`.github/dependabot.yml`); the `Dependabot SDK update` workflow then runs `tools/ci/sync-sdk-pin.sh` on that branch, which updates the dev container, refreshes the lock files and checks locked restore, pushes the result and starts CI. After changing the pin by hand, run the same script. A new feature band (10.0.4xx to 10.0.5xx) or a minor or major version is a manual upgrade, because the MAUI workload set has to be chosen for it. The MAUI workload set is pinned where it's installed (`dotnet workload install ... --version 10.0.405.2`), not with `workloadVersion` in `global.json`.
+- `global.json` pins the .NET SDK exactly (.NET 11, with `rollForward: disable`). Dependabot proposes each new patch of the same feature band as a pull request (`.github/dependabot.yml`); the `Dependabot SDK update` workflow then runs `tools/ci/sync-sdk-pin.sh` on that branch, which updates the dev container, refreshes the lock files and checks locked restore, pushes the result and starts CI. After changing the pin by hand, run the same script. A new feature band (11.0.1xx to 11.0.2xx) or a minor or major version is a manual upgrade, because the MAUI workload set has to be chosen for it. The MAUI workload set is pinned where it's installed (`dotnet workload install ... --version 11.0.101.2`), not with `workloadVersion` in `global.json`.
 - `Directory.Build.props`: nullable, implicit usings, warnings as errors, `latest-recommended` analyzers and code style enforced in the build. `Directory.Build.targets`: NuGet lock files (`packages.lock.json`, locked restore in CI) and invariant globalization for every project except the MAUI app. The MAUI app has no lock file, because its restore graph differs between Linux and Windows, and it keeps culture data for locale defaults.
 - `Directory.Packages.props`: central package versions.
 - `src/Health360.Domain/BannedSymbols.txt`: the banned-API analyzer fails the build on file, network, console or environment access, and on reading the clock or ambient randomness (`DateTime.UtcNow`, `Guid.NewGuid`, `Random.Shared`, ...). Pass a `TimeProvider` or a random source in instead. `tests/Health360.Domain.Tests/PurityTests.cs` also fails if Domain gains a package or project reference.
-- `Health360.Maui` targets `net10.0-android` on every OS and adds `net10.0-windows10.0.19041.0` on Windows. It is an unpackaged WinUI 3 app (`WindowsPackageType=None`). The Android manifest sets `allowBackup="false"` so the local health database and its pending uploads are not copied to cloud backups.
+- `Health360.Maui` targets `net11.0-android` on every OS and adds `net11.0-windows10.0.19041.0` on Windows. It is an unpackaged WinUI 3 app (`WindowsPackageType=None`). The Android manifest sets `allowBackup="false"` so the local health database and its pending uploads are not copied to cloud backups.
 - `Health360.UI` holds the router, layout and pages. The MAUI app's `BlazorWebView` renders `Health360.UI.Routes`.
 
 ## Units and ids
@@ -101,7 +101,7 @@ Tests: `AiHelloTests` runs the real SDK against `FakeAnthropic`, an HTTP handler
 
 ## Local database
 
-`src/Health360.LocalDb` ports `packages/local-db` (schema and upload queue) and the upload writer in `packages/api`. It is a plain `net10.0` library, not part of the MAUI project, so it builds and is tested in `Health360.Core.slnf` on Linux; the MAUI app only supplies the platform SQLite (`src/Health360.Maui/Data`).
+`src/Health360.LocalDb` ports `packages/local-db` (schema and upload queue) and the upload writer in `packages/api`. It is a plain `net11.0` library, not part of the MAUI project, so it builds and is tested in `Health360.Core.slnf` on Linux; the MAUI app only supplies the platform SQLite (`src/Health360.Maui/Data`).
 
 - **SDK:** `PowerSync.Common` 1.0.1, pinned in `Directory.Packages.props`. It includes the Android native library, which was in `PowerSync.Maui` up to 1.0.0; that package is retired, and the MAUI app opens the database with `MDSQLiteDBOpenFactory`. The README still calls the SDK beta, so the gate in PLAN.md §3 stands.
 - Rows are read by hand: 1.0.1 has no Dapper, so each row type implements `IFromRow<T>`. Two rules follow. A query must return every column its row type reads, because the SDK throws on a missing column (Dapper left the property alone). Read a column into a non-nullable property with `QueryRows` (`GetStringOr`, `GetLongOrZero`, `GetDoubleOrZero`), because the SDK's own getters throw on NULL and every column of a local view is nullable.
@@ -206,27 +206,27 @@ Without Docker, `bash tools/db/test-local.sh` runs the migrations and pgTAP test
 The MAUI app needs a workload:
 
 ```sh
-dotnet workload install maui-android --version 10.0.405.2
-# Installs the Android SDK platform and build tools the project needs (needs a JDK 17+):
-dotnet build src/Health360.Maui -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -p:AcceptAndroidSDKLicenses=True
-dotnet build src/Health360.Maui -f net10.0-android -p:AndroidSdkDirectory=$HOME/android-sdk
+dotnet workload install maui-android --version 11.0.101.2
+# Installs the Android SDK platform and build tools the project needs (needs a JDK 21+):
+dotnet build src/Health360.Maui -t:InstallAndroidDependencies -f net11.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -p:AcceptAndroidSDKLicenses=True
+dotnet build src/Health360.Maui -f net11.0-android -p:AndroidSdkDirectory=$HOME/android-sdk
 ```
 
-On Windows, install `maui-windows` (same `--version`) and build with `-f net10.0-windows10.0.19041.0`.
+On Windows, install `maui-windows` (same `--version`) and build with `-f net11.0-windows10.0.19041.0`.
 
 ### Running the app
 
 Against the local stack (`supabase start`, then `docker compose -f powersync/docker-compose.yml up -d`), pass the publishable key that `supabase status` prints; the URLs default to the local stack:
 
 ```sh
-dotnet build src/Health360.Maui -t:Run -f net10.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -p:Health360SupabaseApiKey=<publishable key>
+dotnet build src/Health360.Maui -t:Run -f net11.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -p:Health360SupabaseApiKey=<publishable key>
 ```
 
 On Windows, build the Windows target instead (no Android SDK needed), then start the app. For the Windows target, `-t:Run` only launches the app and doesn't build it, so a first build with `-t:Run` fails with exit code 3 (the app doesn't exist yet). The key is baked in per build, so an app built without it, including one started from Visual Studio, shows "This build isn't connected to a server yet". To run from Visual Studio, set `Health360SupabaseApiKey` as an environment variable and start Visual Studio from that shell.
 
 ```sh
-dotnet build src/Health360.Maui -f net10.0-windows10.0.19041.0 -p:Health360SupabaseApiKey=<publishable key>
-src/Health360.Maui/bin/Debug/net10.0-windows10.0.19041.0/win-x64/Health360.Maui.exe
+dotnet build src/Health360.Maui -f net11.0-windows10.0.19041.0 -p:Health360SupabaseApiKey=<publishable key>
+src/Health360.Maui/bin/Debug/net11.0-windows10.0.19041.0/win-x64/Health360.Maui.exe
 ```
 
 If Visual Studio's Android Device Manager runs the emulator, it uses Visual Studio's SDK (usually `C:\Program Files (x86)\Android\android-sdk`), so pass that as `AndroidSdkDirectory`.
@@ -251,10 +251,16 @@ The app sends tokens to all three addresses, so each must be `https://`, or `htt
 
 ## Findings
 
+- .NET 11 is a standard-term (STS) release, but its support ends on the same day as .NET 10 LTS (2028-11-14). What the move from .NET 10 changed here:
+  - A cast from `double` to `decimal` no longer rounds to 15 significant digits: `(decimal)1.23` is `1.229999999999999982236431606`. Use `Decimals.FromDouble` (`Health360.Domain/Units`) to get the decimal a stored number stands for; the Open Food Facts import and the template editor do.
+  - `Math.Round(double, digits)` now rounds the exact binary value. `Rounding.RoundTo` scales the value itself and uses the overload without digits, so displayed values are unchanged.
+  - Android runs on CoreCLR instead of Mono, and its build needs JDK 21 or later (17 before).
+  - `Microsoft.Extensions.DependencyInjection.Abstractions` and `Microsoft.Extensions.Logging.Abstractions` are part of the base framework, so referencing them fails the restore with NU1510.
+  - `BarcodeScanning.Native.Maui` 3.1.0 targets .NET 10 and is used as is, because its .NET 11 version (4.0.0) is still a preview.
 - `PowerSync.Common` 1.0.0 depended on `SQLitePCLRaw.bundle_e_sqlite3` 2.1.10, which has a high-severity advisory (GHSA-2m69-gcr7-jv3q), so `Health360.LocalDb` references the bundle directly, now 3.0.5. 1.0.1 depends on 2.1.12, which NuGet's audit doesn't flag. The direct reference stays so the migration doesn't move devices back to an older SQLite; it lifts `SQLitePCLRaw.core` under `Microsoft.Data.Sqlite` (built against 2.x) to 3.x. The LocalDb and UI tests open a real PowerSync database on it. With PowerSync 1.0.0 the MAUI app ran on it in the Android emulator and on Windows ([Notes sync test](#notes-sync-test)). It has not yet run on a physical Android phone.
-- `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.16 brings in `Microsoft.Bcl.Cryptography` 10.0.2 (through `Microsoft.IdentityModel.Tokens` 8.19.2), which has a high-severity advisory (GHSA-jhxf-6qff-p2jg) and fails the restore in the same way. `Health360.Server` references the patched 10.0.16 directly. Drop the reference when JwtBearer brings in a patched version.
+- `Microsoft.AspNetCore.Authentication.JwtBearer` 11.0.1 brings in `Microsoft.Bcl.Cryptography` 10.0.2 (through `Microsoft.IdentityModel.Tokens` 8.19.2), which has a high-severity advisory (GHSA-jhxf-6qff-p2jg) and fails the restore in the same way. `Health360.Server` references the patched 11.0.1 directly. Drop the reference when JwtBearer brings in a patched version.
 - The SDK parses each queued write's data (`CrudEntry.OpData`) with Newtonsoft, which turns any text that looks like an ISO date-time into a `DateTime`: `created_at` (or a note that reads like a timestamp) loses its text and UTC offset. `Uploads` reads the op's JSON from `ps_crud` instead; `SendsTimestampsExactlyAsStored` guards it.
-- `PowerSync.Common` ships its native core for Linux, macOS and Windows desktop as content files, so a plain `net10.0` test project can open a real PowerSync database on the Linux CI runner.
+- `PowerSync.Common` ships its native core for Linux, macOS and Windows desktop as content files, so a plain `net11.0` test project can open a real PowerSync database on the Linux CI runner.
 - PowerSync .NET (1.0.1 included) builds the sync URL as the credentials' endpoint plus `/sync/stream`, and `Uri.ToString()` ends a bare host with `/`, so `http://127.0.0.1:8080/` requested `//sync/stream`, which the service answers with 404. Sync then retried forever and never connected; unit tests with fakes couldn't see it. `SupabaseConnector.Endpoint` trims the trailing slash.
 - In 1.0.0, `PowerSyncDatabase.Connect` returned only after the first successful connection, so offline (or with that 404) it never returned. In 1.0.1 it returns once the first attempt has succeeded or failed, which can still take as long as a network timeout. `LocalDatabase.ConnectAsync` used to await it while holding its gate, which would have blocked sign-out and account switches until then; it returns once sync has started.
 - `PowerSyncDatabase.Close` while a `Connect` is still tearing down the previous connection kills the process with a stack overflow (found in PowerSync.Common 1.0.0; the code is the same in 1.0.1). `Connect` awaits its own disconnect and only then checks `Closed`, but `Close` disposes the client's resources before it sets `Closed`, so the connect goes ahead on a disposed client, fails synchronously and retries itself recursively (`ConnectionManager.CheckedConnectInternal` and `CheckConnection`). It killed the two-client sync tests after they had all passed: their cleanup reconnects every device, and `WaitForFirstSync` returns at once on a reconnect, so the databases were closed mid-connect. `LocalDatabase.DisposeAsync` now disconnects until every connect it started has finished, then closes; `DisposingWhileAReconnectIsStartingNeitherCrashesNorHangs` guards it.
@@ -272,12 +278,12 @@ The app sends tokens to all three addresses, so each must be `https://`, or `htt
 - A `workloadVersion` in `global.json` makes every build fail ("Workload version ... was not found") unless that workload set is installed, including builds that use no workloads. That's why the version is pinned on `dotnet workload install` instead.
 - The Android SDK installer (`InstallAndroidDependencies`) fails with "CommonUtilities.Helpers.UserName must have a valid value" when `USER` isn't set, as in some containers. Set `USER` before running it.
 - JavaScript's `Number.EPSILON` (2^-52) is not C#'s `double.Epsilon` (the smallest subnormal). `Rounding.RoundTo` spells out 2^-52 for its half-up nudge.
-- xunit.v3 4 runs only on Microsoft.Testing.Platform: with the .NET 10 SDK, the old VSTest `dotnet test` fails with "Testing with VSTest target is no longer supported". `global.json` opts in (`"test": {"runner": "Microsoft.Testing.Platform"}`), so `dotnet test` takes `--solution` or `--project`, and trait filters are `--filter-trait "Category=Database"` instead of `--filter Category=Database`.
+- xunit.v3 4 runs only on Microsoft.Testing.Platform: with the .NET 10 SDK and later, the old VSTest `dotnet test` fails with "Testing with VSTest target is no longer supported". `global.json` opts in (`"test": {"runner": "Microsoft.Testing.Platform"}`), so `dotnet test` takes `--solution` or `--project`, and trait filters are `--filter-trait "Category=Database"` instead of `--filter Category=Database`.
 - FsCheck 3's C# API (`FsCheck.Fluent`) has `Gen.Zip` for two generators only; nest it for three.
 - `using` directives needed only in `#if DEBUG` code must sit inside the same `#if`. Otherwise the Release build fails on IDE0005 (unnecessary using), because warnings are errors.
 - JwtBearer fetches signing keys with its own `HttpClient`, which tests can't redirect. The API builds its configuration manager on the named client `supabase-auth` instead, and tests point that client at a fake Auth. Give the factory a new handler each time (`ConfigurePrimaryHttpMessageHandler`), because the HTTP client factory disposes the handlers it is given.
 - With a fallback authorization policy, unknown routes answer 401 instead of 404 to callers without a token, so probing for endpoints reveals nothing.
-- Don't test startup failures through `WebApplicationFactory`. When the app throws at startup, its deferred host races the app's own disposal, so the test sometimes sees `ObjectDisposedException` instead of the real error. `StartupValidationTests` runs the same registrations and `IStartupValidator` directly.
+- Don't test startup failures through `WebApplicationFactory`. When the app throws at startup, its deferred host races the app's own disposal, so the test sometimes sees `ObjectDisposedException` instead of the real error. `StartupValidationTests` runs the same registrations and `IAsyncStartupValidator` directly.
 - The `Anthropic` C# SDK (13.x) sends `ApiKey` as `Authorization: Bearer`, not `x-api-key` (its XML docs say so); tests assert that header.
 - `ToJsonString()` escapes `'` as `\u0027`, so tests that look for text inside a recorded request body read the string value instead of searching the serialized JSON.
 - Supabase Auth checks the session (`auth.sessions`) only for tokens that carry a `session_id` claim. Tokens it issues to signed-in users always do, so the API rejects tokens without one rather than relying on the user lookup alone.

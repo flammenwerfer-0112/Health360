@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Health360.Domain.Nutrition;
+using Health360.Domain.Units;
 
 namespace Health360.Importers;
 
@@ -312,7 +313,7 @@ public static partial class OpenFoodFacts
 
         try
         {
-            var scaled = (double)((decimal)grams * factor);
+            var scaled = (double)(Decimals.FromDouble(grams) * factor);
             return double.IsFinite(scaled) ? scaled : null;
         }
         catch (OverflowException)

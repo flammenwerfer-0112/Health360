@@ -198,7 +198,7 @@ public sealed partial class LocalDatabase(
         await db.Disconnect().ConfigureAwait(false);
         while (connecting is { IsCompleted: false } pending)
         {
-            await Task.WhenAny(pending, Task.Delay(50)).ConfigureAwait(false);
+            await pending.WaitAsync(TimeSpan.FromMilliseconds(50)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await db.Disconnect().ConfigureAwait(false);
         }
 

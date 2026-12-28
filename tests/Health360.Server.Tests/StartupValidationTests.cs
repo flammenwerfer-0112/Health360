@@ -24,17 +24,17 @@ public class StartupValidationTests
     };
 
     [Fact]
-    public void Starts_with_the_required_settings() => Validate(ValidSettings);
+    public Task Starts_with_the_required_settings() => ValidateAsync(ValidSettings);
 
     [Theory]
     [InlineData("ConnectionStrings:Database", "Database")]
     [InlineData("Supabase:Url", "Url")]
     [InlineData("Supabase:ApiKey", "ApiKey")]
-    public void Refuses_to_start_without_a_required_setting(string setting, string member)
+    public async Task Refuses_to_start_without_a_required_setting(string setting, string member)
     {
         var settings = new Dictionary<string, string?>(ValidSettings) { [setting] = "" };
 
-        var error = Assert.Throws<OptionsValidationException>(() => Validate(settings));
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => ValidateAsync(settings));
 
         Assert.Contains($"'{member}'", error.Message, StringComparison.Ordinal);
     }
@@ -43,16 +43,16 @@ public class StartupValidationTests
     [InlineData("Anthropic:RequestsPerUserPerHour", "0", "RequestsPerUserPerHour")]
     [InlineData("Anthropic:RequestsPerUserPerHour", "-1", "RequestsPerUserPerHour")]
     [InlineData("Anthropic:MaxRetries", "-1", "MaxRetries")]
-    public void Refuses_to_start_with_an_invalid_AI_setting(string setting, string value, string member)
+    public async Task Refuses_to_start_with_an_invalid_AI_setting(string setting, string value, string member)
     {
         var settings = new Dictionary<string, string?>(ValidSettings) { [setting] = value };
 
-        var error = Assert.Throws<OptionsValidationException>(() => Validate(settings));
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => ValidateAsync(settings));
 
         Assert.Contains(member, error.Message, StringComparison.Ordinal);
     }
 
-    private static void Validate(Dictionary<string, string?> settings)
+    private static async Task ValidateAsync(Dictionary<string, string?> settings)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection().AddLogging();
@@ -60,7 +60,7 @@ public class StartupValidationTests
         services.AddUserDatabase(configuration);
         services.AddClaude(configuration);
 
-        using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<IStartupValidator>().Validate();
+        await using var provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(TestContext.Current.CancellationToken);
     }
 }

@@ -26,7 +26,7 @@ Section 1 (the feature catalogue) is in [FEATURES.md](FEATURES.md), and section 
 ### 2.1 Stack
 | Layer | Choice | Why |
 |---|---|---|
-| App | **.NET MAUI Blazor Hybrid** (current .NET LTS) for **Android and Windows**. Screens are Razor components in a shared Razor Class Library (`Health360.UI`) | One UI codebase for phone and desktop. Native APIs (camera, SQLite, Health Connect, notifications) through MAUI |
+| App | **.NET MAUI Blazor Hybrid** (.NET 11) for **Android and Windows**. Screens are Razor components in a shared Razor Class Library (`Health360.UI`) | One UI codebase for phone and desktop. Native APIs (camera, SQLite, Health Connect, notifications) through MAUI |
 | Desktop | MAUI on **WinUI 3**, unpackaged, with a **Velopack** installer and auto-updater | Native Windows app with no wrapper; a signing certificate stays optional; file drag-and-drop for lab PDFs |
 | Offline sync | **PowerSync .NET SDK** (Sync Streams, SQLite) in the MAUI app. Its client schema mirrors the Postgres tables | Offline logging on Android and Windows. Uploads go through the API or the Supabase C# client with the signed-in user's JWT, so database permissions still apply. Beta, so gated in Phase 0b (§4) |
 | Backend | **Supabase**: Postgres + RLS, Auth (emailed 6-digit code in the MVP; Google later), Storage, pg_cron | Fits relational health data, per-user and per-household security, and private files |

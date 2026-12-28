@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Health360.Contracts.Nutrition;
 using Health360.Server.Foods;
 using Health360.Server.Tests.Support;

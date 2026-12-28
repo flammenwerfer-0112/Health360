@@ -64,11 +64,11 @@ dotnet test --project tests/Health360.UI.Tests -c Release
 MAUI changes also need the affected target build:
 
 ```sh
-dotnet build src/Health360.Maui -c Release -f net10.0-android
-dotnet build src/Health360.Maui -c Release -f net10.0-windows10.0.19041.0
+dotnet build src/Health360.Maui -c Release -f net11.0-android
+dotnet build src/Health360.Maui -c Release -f net11.0-windows10.0.19041.0
 ```
 
-Android needs the `maui-android` workload, JDK 17 and Android SDK components. Windows builds require Windows and `maui-windows`. Use the workload set version pinned in CI's `maui-*` jobs, and follow its Android dependency-install step if needed. Use the core filter on hosts without these prerequisites. Do not change target frameworks or SDK pins just to accommodate a local machine.
+Android needs the `maui-android` workload, JDK 21 and Android SDK components. Windows builds require Windows and `maui-windows`. Use the workload set version pinned in CI's `maui-*` jobs, and follow its Android dependency-install step if needed. Use the core filter on hosts without these prerequisites. Do not change target frameworks or SDK pins just to accommodate a local machine.
 
 ### Database and sync validation
 
