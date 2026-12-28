@@ -391,7 +391,7 @@ Done on the earlier TypeScript stack; status and findings are in [phase0.md](pha
      - **The in-viewfinder framing guide.** It was written in PR #15 (`LabelCameraPage`, `ILabelCamera`, ADR 0005), but that pull request was merged into the label OCR branch after the branch had already gone to `main`, so none of it is on `main`. It needs a new pull request, then device checks.
      - **The eval photos, the first live Claude run and `baseline.json`** (the harness is in place).
      - **The other exit checks:** 18 of 20 common barcodes, and a full offline day on Android.
-     - **Food tab items tagged MVP in [FEATURES.md](FEATURES.md):** copying a meal or day, and water. Household foods and log entries also can't be edited, and foods can't be deleted.
+     - **Food tab items tagged MVP in [FEATURES.md](FEATURES.md):** copying a meal or day, favorites, and water. Household foods and log entries also can't be edited, and foods can't be deleted.
      - **Micronutrient targets a member can override.** The panel uses the DRI values only.
 4. **Goals and cost planning**
    - Delivers: the goal wizard (feasibility, milestones, targets), price book, cost items, supplement cost entries, per-goal and monthly estimates, budgets, shared shopping lists, and the Today dashboard.
