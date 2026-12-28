@@ -19,7 +19,8 @@ if [[ "$(dotnet --version)" != "$sdk" ]]; then
 fi
 
 # Feature band: major.minor and the hundreds digit of the patch (10.0.404 -> 10.0.4xx).
-band() { sed -E 's/\.([0-9])[0-9]{2}$/.\1xx/' <<< "$1"; }
+# Workload sets can have a fourth part (10.0.405.2 -> 10.0.4xx).
+band() { sed -E 's/\.([0-9])[0-9]{2}(\.[0-9]+)?$/.\1xx/' <<< "$1"; }
 
 workloads="$(grep -oE 'workload install [^#]*--version [0-9.]+' .github/workflows/ci.yml | grep -oE '[0-9.]+$' | sort -u)"
 if [[ -z "$workloads" ]]; then
