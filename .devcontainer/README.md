@@ -36,4 +36,4 @@ dotnet --version    # 11.0.101
 dotnet test --solution Health360.Core.slnf
 ```
 
-CI continues to run its own Supabase and PowerSync jobs. The standalone `tools/cloud/setup.sh` remains intended for Claude Code's Docker-free cloud environment, not Codespaces.
+CI continues to run its own Supabase and PowerSync jobs. The standalone `tools/cloud/setup.sh` remains intended for Claude Code's cloud environment, not Codespaces.

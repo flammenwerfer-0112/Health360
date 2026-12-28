@@ -2,7 +2,7 @@
 # Setup script for Claude Code cloud environments (claude.ai/code).
 # Paste into the environment's "Setup script" field, or run `bash tools/cloud/setup.sh`.
 # Installs what the checks in AGENTS.md need: the .NET SDK from global.json, and Postgres + pgTAP
-# for `tools/db/test-local.sh` (no Docker in the cloud container).
+# for `tools/db/test-local.sh`, which needs no Docker.
 # It runs before the repo's env vars are available, so it reads no secrets.
 set -euo pipefail
 
@@ -46,7 +46,9 @@ else
 fi
 eval "$PROFILE_LINE"
 
-# Dependencies (locked, as in CI).
-dotnet restore Health360.Core.slnf
+# Dependencies, locked as in CI, so setup never rewrites a lock file. A stale lock file only warns:
+# as an environment's setup script, a failure here would stop the session that could fix it.
+dotnet restore Health360.Core.slnf -p:ContinuousIntegrationBuild=true \
+  || echo "WARNING: locked restore failed (see above). NU1004 means a packages.lock.json is out of date." >&2
 
 echo "Health360 setup done: dotnet $(dotnet --version)"

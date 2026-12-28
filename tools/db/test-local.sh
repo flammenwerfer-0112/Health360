@@ -2,7 +2,15 @@
 # Runs the migrations and pgTAP tests against a throwaway local Postgres, without Docker.
 # Needs the Postgres server binaries and pgTAP (Debian/Ubuntu: postgresql-16 postgresql-16-pgtap).
 # CI uses `supabase test db` instead; this is the fast loop for writing migrations.
+#   --dotnet  also runs the drift check and the server and importer database tests (needs the .NET SDK).
 set -euo pipefail
+
+DOTNET_CHECKS=0
+case "${1:-}" in
+  '') ;;
+  --dotnet) DOTNET_CHECKS=1 ;;
+  *) echo "Usage: $0 [--dotnet]" >&2; exit 2 ;;
+esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PG_BIN="${PG_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)}"
@@ -30,3 +38,15 @@ done
 
 PGOPTIONS='--search_path=public,extensions' pg_prove -h "$SOCK" -p "$PORT" -U postgres -d postgres \
   "$ROOT"/supabase/tests/database/*.sql
+
+if [ "$DOTNET_CHECKS" = 1 ]; then
+  # The same commands as CI's database job, against this throwaway database.
+  cd "$ROOT"
+  export HEALTH360_TEST_DATABASE="Host=$SOCK;Port=$PORT;Username=postgres;Database=postgres"
+  export HEALTH360_DRIFT_DATABASE="$HEALTH360_TEST_DATABASE"
+  dotnet run --project tools/drift -c Release -p:ContinuousIntegrationBuild=true
+  for project in Server Importers; do
+    dotnet test --project "tests/Health360.$project.Tests" -c Release -p:ContinuousIntegrationBuild=true \
+      --filter-trait "Category=Database"
+  done
+fi

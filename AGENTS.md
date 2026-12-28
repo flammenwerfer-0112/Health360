@@ -89,7 +89,9 @@ dotnet test --project tests/Health360.Importers.Tests -c Release -p:ContinuousIn
 
 Set `HEALTH360_DRIFT_DATABASE` and `HEALTH360_TEST_DATABASE` to a migrated, disposable local database for their respective checks. Server database tests need permission to create temporary roles and users. Never point test fixtures at production.
 
-Without Docker, `bash tools/db/test-local.sh` runs migrations and pgTAP against temporary Postgres with a Supabase shim. It needs Postgres server binaries and pgTAP; it does not replace the real Auth, Storage or PowerSync integration tests.
+Without Docker, `bash tools/db/test-local.sh` runs migrations and pgTAP against temporary Postgres with a Supabase shim. Add `--dotnet` to also run the drift check and the server and importer database tests against it. It needs Postgres server binaries and pgTAP; it does not replace the real Auth, Storage or PowerSync integration tests.
+
+Claude Code cloud sessions have Docker installed but not running. To use the real stack there, start `dockerd` in the background as root, run `bash tools/codespaces/install-supabase-cli.sh` if the CLI is missing, then `bash tools/codespaces/start-local-services.sh`. Stop it with `bash tools/codespaces/stop-local-services.sh`. The environment's network policy must allow the container registries.
 
 Two-client sync tests require `SYNC_E2E=1`, the local Supabase and PowerSync services, and the environment settings described in `docs/phase0b.md` and CI's `sync` job. Run:
 
