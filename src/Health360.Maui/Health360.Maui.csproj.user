@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <IsFirstTimeProjectOpen>False</IsFirstTimeProjectOpen>
+    <ActiveDebugFramework>net11.0-android</ActiveDebugFramework>
+    <ActiveDebugProfile>Samsung SM-A356U1 (Android 17.0 - API 37)</ActiveDebugProfile>
+    <SelectedPlatformGroup>PhysicalDevice</SelectedPlatformGroup>
+  </PropertyGroup>
+  
+  <PropertyGroup>
+    <Health360SupabaseApiKey>your publishable key</Health360SupabaseApiKey>
+  </PropertyGroup>
+</Project>
