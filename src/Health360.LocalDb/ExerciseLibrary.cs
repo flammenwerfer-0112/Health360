@@ -6,11 +6,12 @@ using Health360.Contracts.Training;
 using Health360.Domain.Ids;
 using Health360.Domain.Units;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
 /// <summary>One <c>exercises</c> row: a system exercise (no household) or a household's custom one.</summary>
-public sealed class ExerciseRow
+public sealed class ExerciseRow : IFromRow<ExerciseRow>
 {
     public string Id { get; set; } = "";
 
@@ -28,6 +29,17 @@ public sealed class ExerciseRow
 
     /// <summary>JSON text: an array of muscle codes.</summary>
     public string? SecondaryMuscles { get; set; }
+
+    public static ExerciseRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        HouseholdId = row.GetStringOrNull("HouseholdId"),
+        Name = row.GetStringOr("Name", ""),
+        TrackingType = row.GetStringOr("TrackingType", ""),
+        Equipment = row.GetStringOrNull("Equipment"),
+        PrimaryMuscles = row.GetStringOrNull("PrimaryMuscles"),
+        SecondaryMuscles = row.GetStringOrNull("SecondaryMuscles"),
+    };
 
     public bool IsCustom => HouseholdId is not null;
 
@@ -70,7 +82,7 @@ public static class ExerciseLibrary
     /// Exercises whose name contains <paramref name="query"/> (case-insensitive for ASCII; all of them when empty),
     /// names starting with it first, then alphabetical.
     /// </summary>
-    public static async Task<ExerciseRow[]> SearchAsync(IPowerSyncDatabase db, string? query, int limit = 50)
+    public static async Task<List<ExerciseRow>> SearchAsync(IPowerSyncDatabase db, string? query, int limit = 50)
     {
         ArgumentNullException.ThrowIfNull(db);
         var text = (query ?? "").Trim();
@@ -139,7 +151,7 @@ public static class ExerciseLibrary
 }
 
 /// <summary>One <c>training_locations</c> row.</summary>
-public sealed class TrainingLocationRow
+public sealed class TrainingLocationRow : IFromRow<TrainingLocationRow>
 {
     public string Id { get; set; } = "";
 
@@ -158,6 +170,18 @@ public sealed class TrainingLocationRow
     public string? BarUnit { get; set; }
 
     public double? BarWeightKg { get; set; }
+
+    public static TrainingLocationRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        HouseholdId = row.GetStringOr("HouseholdId", ""),
+        Name = row.GetStringOr("Name", ""),
+        Equipment = row.GetStringOrNull("Equipment"),
+        PlateInventory = row.GetStringOrNull("PlateInventory"),
+        BarWeight = row.GetDoubleOrNull("BarWeight"),
+        BarUnit = row.GetStringOrNull("BarUnit"),
+        BarWeightKg = row.GetDoubleOrNull("BarWeightKg"),
+    };
 
     public IReadOnlyList<string> EquipmentCodes => ExerciseRow.Codes(Equipment);
 
@@ -202,7 +226,7 @@ public static partial class TrainingLocations
         "bar_weight AS BarWeight, bar_unit AS BarUnit, bar_weight_kg AS BarWeightKg";
 
     /// <summary>Every location of the user's households, by name.</summary>
-    public static async Task<TrainingLocationRow[]> ListAsync(IPowerSyncDatabase db)
+    public static async Task<List<TrainingLocationRow>> ListAsync(IPowerSyncDatabase db)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<TrainingLocationRow>($"SELECT {Columns} FROM training_locations ORDER BY name COLLATE NOCASE, id", [])

@@ -6,7 +6,7 @@ using PowerSync.Common.DB;
 namespace Health360.LocalDb;
 
 /// <summary>One <c>metric_pins</c> row: the value the user chose for a metric.</summary>
-public sealed class MetricPinRow
+public sealed class MetricPinRow : IFromRow<MetricPinRow>
 {
     public const string MeasurementTarget = "measurement";
     public const string EstimateTarget = "estimate";
@@ -19,6 +19,14 @@ public sealed class MetricPinRow
     public string Target { get; set; } = "";
 
     public string? MeasurementId { get; set; }
+
+    public static MetricPinRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        MetricCode = row.GetStringOr("MetricCode", ""),
+        Target = row.GetStringOr("Target", ""),
+        MeasurementId = row.GetStringOrNull("MeasurementId"),
+    };
 
     /// <summary>
     /// The pin as the resolver takes it, or null when a synced row can't be read (an unknown target, a malformed
@@ -54,13 +62,13 @@ public static class MetricPins
     }
 
     /// <summary>The profile's pins, now and after every change.</summary>
-    public static IAsyncEnumerable<MetricPinRow[]> Watch(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<MetricPinRow>> Watch(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<MetricPinRow>(MineSql, [profileId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
-    public static async Task<MetricPinRow[]> ListAsync(IPowerSyncDatabase db, string profileId)
+    public static async Task<List<MetricPinRow>> ListAsync(IPowerSyncDatabase db, string profileId)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<MetricPinRow>(MineSql, [profileId]).ConfigureAwait(false);
@@ -143,15 +151,26 @@ public static class MetricPins
             [id, profileId, metricCode, category, target, measurementId, now, now]).ConfigureAwait(false);
     }
 
-    internal sealed class MetricOf
+    internal sealed class MetricOf : IFromRow<MetricOf>
     {
         public string MetricCode { get; set; } = "";
 
         public string Category { get; set; } = "";
+
+        public static MetricOf FromRow(IQueryRow row) => new()
+        {
+            MetricCode = row.GetStringOr("MetricCode", ""),
+            Category = row.GetStringOr("Category", ""),
+        };
     }
 
-    internal sealed class IdOnly
+    internal sealed class IdOnly : IFromRow<IdOnly>
     {
         public string Id { get; set; } = "";
+
+        public static IdOnly FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+        };
     }
 }

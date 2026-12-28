@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 using PowerSync.Common.DB.Crud;
 
 namespace Health360.LocalDb;
@@ -299,7 +300,7 @@ public static partial class Uploads
     [GeneratedRegex(@"^PGRST[12]\d\d$", RegexOptions.CultureInvariant)]
     private static partial Regex PostgrestRegex();
 
-    internal sealed class FailedUploadRow
+    internal sealed class FailedUploadRow : IFromRow<FailedUploadRow>
     {
         public string TableName { get; set; } = "";
 
@@ -308,15 +309,33 @@ public static partial class Uploads
         public string Op { get; set; } = "";
 
         public string Data { get; set; } = "{}";
+
+        public static FailedUploadRow FromRow(IQueryRow row) => new()
+        {
+            TableName = row.GetStringOr("TableName", ""),
+            RowId = row.GetStringOr("RowId", ""),
+            Op = row.GetStringOr("Op", ""),
+            Data = row.GetStringOr("Data", "{}"),
+        };
     }
 
-    internal sealed class QueuedRow
+    internal sealed class QueuedRow : IFromRow<QueuedRow>
     {
         public string Data { get; set; } = "{}";
+
+        public static QueuedRow FromRow(IQueryRow row) => new()
+        {
+            Data = row.GetStringOr("Data", "{}"),
+        };
     }
 
-    internal sealed class CountRow
+    internal sealed class CountRow : IFromRow<CountRow>
     {
         public long N { get; set; }
+
+        public static CountRow FromRow(IQueryRow row) => new()
+        {
+            N = row.GetLongOrZero("N"),
+        };
     }
 }

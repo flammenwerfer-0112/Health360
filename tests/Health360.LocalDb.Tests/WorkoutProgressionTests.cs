@@ -221,7 +221,7 @@ public class WorkoutProgressionTests
         // The back-off row moves first.
         var rows = await WorkoutPlans.TemplateExercisesAsync(t.Db, Profile, template);
         await WorkoutPlans.UpdateTemplateAsync(t.Db, Profile, template, "Legs",
-            [.. rows.Reverse().Select(r => new TemplateExerciseInput(r.ExerciseId, r.Scheme!, null, r.Rule, r.Id))], clock);
+            [.. rows.AsEnumerable().Reverse().Select(r => new TemplateExerciseInput(r.ExerciseId, r.Scheme!, null, r.Rule, r.Id))], clock);
 
         var next = await WorkoutLog.StartAsync(t.Db, Profile, template, "kg", clock);
         var planned = await WorkoutLog.ExercisesAsync(t.Db, Profile, next);
@@ -469,7 +469,7 @@ public class WorkoutProgressionTests
 
         Assert.Equal(WorkoutPlans.TemplateChanged, refused.Message);
         Assert.Equal(0, await Uploads.PendingUploadCountAsync(t.Db));
-        Assert.Equal(2, (await WorkoutPlans.TemplateExercisesAsync(t.Db, Profile, template)).Length);
+        Assert.Equal(2, (await WorkoutPlans.TemplateExercisesAsync(t.Db, Profile, template)).Count);
     }
 
     [Fact]

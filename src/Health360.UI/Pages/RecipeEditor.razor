@@ -29,7 +29,7 @@
     {
         <p class="muted">This recipe is no longer on this device.</p>
     }
-    else if (RecipeId is null && households.Length == 0)
+    else if (RecipeId is null && households.Count == 0)
     {
         <p class="muted">Recipes are shared with your household. Your household hasn't synced to this device yet.</p>
     }
@@ -42,7 +42,7 @@
         <form class="form" id="recipe-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
             <section class="card" aria-labelledby="recipe-details-title">
                 <h2 id="recipe-details-title">Recipe</h2>
-                @if (RecipeId is null && households.Length > 1)
+                @if (RecipeId is null && households.Count > 1)
                 {
                     <div class="field"><label for="recipe-household">Household</label>
                         <select id="recipe-household" value="@householdId" @onchange="HouseholdChanged">
@@ -102,7 +102,7 @@
                     <label for="ingredient-search">Add an ingredient</label>
                     <input id="ingredient-search" type="search" value="@query" @oninput="SearchAsync" autocomplete="off" />
                 </div>
-                @if (matches.Length > 0)
+                @if (matches.Count > 0)
                 {
                     <ul class="measurement-list" id="ingredient-matches">
                         @foreach (var match in matches)
@@ -131,7 +131,7 @@
                 {
                     <p class="muted small" id="ingredient-catalogue-note">@catalogueNote</p>
                 }
-                @if (matches.Length == 0 && CatalogueShown.Count == 0 && catalogueSearched && !string.IsNullOrWhiteSpace(query))
+                @if (matches.Count == 0 && CatalogueShown.Count == 0 && catalogueSearched && !string.IsNullOrWhiteSpace(query))
                 {
                     <p class="muted">Nothing matches. Add the food on the Food tab first.</p>
                 }
@@ -171,13 +171,13 @@
 
     private string? owner, error;
     private bool loaded, notFound, incomplete, busy, confirmDelete;
-    private WorkoutService.HouseholdChoice[] households = [];
+    private List<WorkoutService.HouseholdChoice> households = [];
     private string householdId = "", name = "", servings = "1", cookedWeight = "", cookedUnit = "g", query = "";
     private readonly List<Row> rows = [];
-    private FoodRow[] matches = [];
+    private List<FoodRow> matches = [];
 
     // The catalogue's answer for the current query, and a line about it when it couldn't be searched.
-    private FoodRow[] catalogueMatches = [];
+    private List<FoodRow> catalogueMatches = [];
     private string? catalogueNote;
     private bool catalogueSearched, copying;
 

@@ -3,17 +3,25 @@ using System.Security.Cryptography;
 using Health360.Domain.Ids;
 using Health360.Domain.Photos;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
 /// <summary>A photo whose files the server refused for good, shown to the user to retry or cancel.</summary>
-public sealed class FailedPhotoUpload
+public sealed class FailedPhotoUpload : IFromRow<FailedPhotoUpload>
 {
     public string Id { get; set; } = "";
 
     public string? ErrorCode { get; set; }
 
     public string? FailedAt { get; set; }
+
+    public static FailedPhotoUpload FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        ErrorCode = row.GetStringOrNull("ErrorCode"),
+        FailedAt = row.GetStringOrNull("FailedAt"),
+    };
 }
 
 /// <summary>What one pass of <see cref="PhotoUploader.ProcessAsync"/> did.</summary>
@@ -390,7 +398,7 @@ public sealed class PhotoUploader(PowerSyncDatabase db, IPhotoFileStore files, I
         return row.Count;
     }
 
-    public Task<FailedPhotoUpload[]> FailedAsync() =>
+    public Task<List<FailedPhotoUpload>> FailedAsync() =>
         db.GetAll<FailedPhotoUpload>(
             $"SELECT id AS Id, error_code AS ErrorCode, failed_at AS FailedAt FROM {Table} WHERE failed_at IS NOT NULL ORDER BY failed_at", []);
 
@@ -698,24 +706,42 @@ public sealed class PhotoUploader(PowerSyncDatabase db, IPhotoFileStore files, I
         }
     }
 
-    internal sealed class PendingRow
+    internal sealed class PendingRow : IFromRow<PendingRow>
     {
         public string Id { get; set; } = "";
 
         public string ProfileId { get; set; } = "";
+
+        public static PendingRow FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            ProfileId = row.GetStringOr("ProfileId", ""),
+        };
     }
 
-    internal sealed class DiscardRow
+    internal sealed class DiscardRow : IFromRow<DiscardRow>
     {
         public string? ProfileId { get; set; }
 
         public long FilesFailed { get; set; }
 
         public long RowRejected { get; set; }
+
+        public static DiscardRow FromRow(IQueryRow row) => new()
+        {
+            ProfileId = row.GetStringOrNull("ProfileId"),
+            FilesFailed = row.GetLongOrZero("FilesFailed"),
+            RowRejected = row.GetLongOrZero("RowRejected"),
+        };
     }
 
-    internal sealed class CountRow
+    internal sealed class CountRow : IFromRow<CountRow>
     {
         public long Count { get; set; }
+
+        public static CountRow FromRow(IQueryRow row) => new()
+        {
+            Count = row.GetLongOrZero("Count"),
+        };
     }
 }

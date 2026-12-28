@@ -6,6 +6,7 @@ using Health360.UI.Auth;
 using Health360.UI.Data;
 using Health360.UI.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using PowerSync.Common.DB;
 
 namespace Health360.UI.Tests.Data;
 
@@ -135,7 +136,12 @@ public sealed class ProfileServiceTests : IAsyncLifetime
     }
 }
 
-public sealed class QueuedRow
+public sealed class QueuedRow : IFromRow<QueuedRow>
 {
     public string Data { get; set; } = "{}";
+
+    public static QueuedRow FromRow(IQueryRow row) => new()
+    {
+        Data = row.GetStringOr("Data", "{}"),
+    };
 }

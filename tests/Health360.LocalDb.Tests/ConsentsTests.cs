@@ -25,7 +25,7 @@ public sealed class ConsentsTests
         Assert.Equal(0, (await Consents.LatestAsync(t.Db, Profile, Consents.PhotoAi))!.Granted);
 
         // Two rows: the history is kept.
-        Assert.Equal(2, (await t.Db.GetAll<ConsentRow>("SELECT id AS Id FROM consents")).Length);
+        Assert.Equal(2, (await t.Db.GetAll("SELECT id FROM consents")).Count);
     }
 
     [Fact]

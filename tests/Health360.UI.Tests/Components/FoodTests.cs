@@ -84,7 +84,7 @@ public sealed class FoodTests : AppTestContext
         Assert.Equal([("breakfast", "search", (double?)2), ("dinner", "quick_add", null)], entries.OrderBy(e => e.Meal, StringComparer.Ordinal).Select(e => (e.Meal, e.EntryMethod, e.Quantity)));
         Assert.Equal(260, entries.Single(e => e.Meal == "breakfast").Energy!.Value, 9);
         // Everything is queued to upload: the food, both entries.
-        Assert.Equal(3, await App.Database.Db.Get<long>("SELECT count(*) FROM ps_crud", []));
+        Assert.Equal(3, await App.Database.Db.Get("SELECT count(*) AS n FROM ps_crud", [], row => row.GetLong("n")));
 
         // Recently logged foods are offered when the search is empty.
         cut.WaitForAssertion(() => Assert.Contains("Granola", cut.Find("#food-results").TextContent, StringComparison.Ordinal), Wait);

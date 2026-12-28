@@ -60,7 +60,7 @@ public static class WorkoutProgression
             }
 
             var planned = await tx.GetAll<TemplateExerciseRow>(WorkoutPlans.TemplateExercisesSql, [templateId, profileId]).ConfigureAwait(false);
-            var used = new bool[planned.Length];
+            var used = new bool[planned.Count];
             var logged = await tx.GetAll<SessionExercise>(
                 "SELECT id AS Id, exercise_id AS ExerciseId, template_exercise_id AS TemplateExerciseId FROM session_exercises " +
                 "WHERE session_id = ? AND profile_id = ? ORDER BY position, id",
@@ -78,7 +78,7 @@ public static class WorkoutProgression
             var matches = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var exercise in logged)
             {
-                var linked = exercise.TemplateExerciseId is { } link ? Array.FindIndex(planned, p => p.Id == link) : -1;
+                var linked = exercise.TemplateExerciseId is { } link ? planned.FindIndex(p => p.Id == link) : -1;
                 if (linked >= 0 && planned[linked].ExerciseId == exercise.ExerciseId && !used[linked])
                 {
                     (used[linked], matches[exercise.Id]) = (true, linked);
@@ -93,7 +93,7 @@ public static class WorkoutProgression
                     continue;
                 }
 
-                var index = Unambiguous(planned, exercise.ExerciseId) ? Array.FindIndex(planned, p => p.ExerciseId == exercise.ExerciseId) : -1;
+                var index = Unambiguous(planned, exercise.ExerciseId) ? planned.FindIndex(p => p.ExerciseId == exercise.ExerciseId) : -1;
                 if (index >= 0 && !used[index])
                 {
                     (used[index], matches[exercise.Id]) = (true, index);
@@ -208,34 +208,55 @@ public static class WorkoutProgression
         return start is > 0 ? new ExerciseSuggestion(start.Value, rule.IncrementUnit, scheme.Sets, minReps, scheme.MaxReps, null, 0, rule, []) : null;
     }
 
-    internal sealed class SessionTemplate
+    internal sealed class SessionTemplate : IFromRow<SessionTemplate>
     {
         public string? TemplateId { get; set; }
 
         public string StartedAt { get; set; } = "";
 
         public string? EndedAt { get; set; }
+
+        public static SessionTemplate FromRow(IQueryRow row) => new()
+        {
+            TemplateId = row.GetStringOrNull("TemplateId"),
+            StartedAt = row.GetStringOr("StartedAt", ""),
+            EndedAt = row.GetStringOrNull("EndedAt"),
+        };
     }
 
-    internal sealed class PlannedLoad
+    internal sealed class PlannedLoad : IFromRow<PlannedLoad>
     {
         public string SessionExerciseId { get; set; } = "";
 
         public double Weight { get; set; }
 
         public string WeightUnit { get; set; } = "";
+
+        public static PlannedLoad FromRow(IQueryRow row) => new()
+        {
+            SessionExerciseId = row.GetStringOr("SessionExerciseId", ""),
+            Weight = row.GetDoubleOrZero("Weight"),
+            WeightUnit = row.GetStringOr("WeightUnit", ""),
+        };
     }
 
-    internal sealed class SessionExercise
+    internal sealed class SessionExercise : IFromRow<SessionExercise>
     {
         public string Id { get; set; } = "";
 
         public string ExerciseId { get; set; } = "";
 
         public string? TemplateExerciseId { get; set; }
+
+        public static SessionExercise FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            ExerciseId = row.GetStringOr("ExerciseId", ""),
+            TemplateExerciseId = row.GetStringOrNull("TemplateExerciseId"),
+        };
     }
 
-    internal sealed class HistorySet
+    internal sealed class HistorySet : IFromRow<HistorySet>
     {
         public string SessionId { get; set; } = "";
 
@@ -248,5 +269,15 @@ public static class WorkoutProgression
         public string? WeightUnit { get; set; }
 
         public long? Reps { get; set; }
+
+        public static HistorySet FromRow(IQueryRow row) => new()
+        {
+            SessionId = row.GetStringOr("SessionId", ""),
+            SessionExerciseId = row.GetStringOr("SessionExerciseId", ""),
+            TemplateExerciseId = row.GetStringOrNull("TemplateExerciseId"),
+            Weight = row.GetDoubleOrNull("Weight"),
+            WeightUnit = row.GetStringOrNull("WeightUnit"),
+            Reps = row.GetLongOrNull("Reps"),
+        };
     }
 }

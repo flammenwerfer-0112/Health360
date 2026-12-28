@@ -55,7 +55,7 @@
                 <h2 id="templates-title">Templates</h2>
                 <button type="button" class="secondary compact" id="new-template" @onclick="@(() => Navigation.NavigateTo("train/templates/new"))">New template</button>
             </div>
-            @if (templates.Length == 0)
+            @if (templates.Count == 0)
             {
                 <p class="muted">None yet. A template lists exercises with their sets, reps and how the load progresses.</p>
             }
@@ -113,7 +113,7 @@
 
         <section class="card" aria-labelledby="cardio-week-title">
             <h2 id="cardio-week-title">Cardio this week</h2>
-            @if (cardio.Length == 0)
+            @if (cardio.Count == 0)
             {
                 <p class="muted">No cardio logged this week.</p>
             }
@@ -122,25 +122,25 @@
                 var estimates = cardio.Select(c => c.Estimate).OfType<CardioEstimate>().ToArray();
                 var withEnergy = estimates.Where(e => e.Kcal is not null).ToArray();
                 var withSplit = estimates.Where(e => e.AerobicSeconds is not null && e.AnaerobicSeconds is not null).ToArray();
-                <p>@cardio.Length sessions · @Number(estimates.Sum(e => e.Entry.DurationSeconds) / 60) minutes logged (@estimates.Length of @cardio.Length sessions readable)</p>
+                <p>@cardio.Count sessions · @Number(estimates.Sum(e => e.Entry.DurationSeconds) / 60) minutes logged (@estimates.Length of @cardio.Count sessions readable)</p>
                 @if (withEnergy.Length > 0)
                 {
-                    <p>@Number(Energy(withEnergy.Sum(e => e.Kcal!.Low)))–@Number(Energy(withEnergy.Sum(e => e.Kcal!.High))) @EnergyUnitCode (estimated, @withEnergy.Length of @cardio.Length sessions)</p>
+                    <p>@Number(Energy(withEnergy.Sum(e => e.Kcal!.Low)))–@Number(Energy(withEnergy.Sum(e => e.Kcal!.High))) @EnergyUnitCode (estimated, @withEnergy.Length of @cardio.Count sessions)</p>
                 }
                 @if (withSplit.Length > 0)
                 {
-                    <p>Aerobic @Number(withSplit.Sum(e => e.AerobicSeconds!.Value) / 60) min · Anaerobic @Number(withSplit.Sum(e => e.AnaerobicSeconds!.Value) / 60) min (@withSplit.Length of @cardio.Length sessions)</p>
+                    <p>Aerobic @Number(withSplit.Sum(e => e.AerobicSeconds!.Value) / 60) min · Anaerobic @Number(withSplit.Sum(e => e.AnaerobicSeconds!.Value) / 60) min (@withSplit.Length of @cardio.Count sessions)</p>
                     <p class="muted small">These labels describe intensity; both energy systems work at every intensity.</p>
                 }
                 var withFuel = estimates.Where(e => e.Fuel is not null).ToArray();
                 var withIntensity = estimates.Where(e => e.Intensity is not null).ToArray();
                 @if (withFuel.Length > 0)
                 {
-                    <p>Fat @Number(Energy(withFuel.Sum(e => e.Fuel!.FatKcal.Low)))–@Number(Energy(withFuel.Sum(e => e.Fuel!.FatKcal.High))) @EnergyUnitCode · Carbohydrate @Number(Energy(withFuel.Sum(e => e.Fuel!.CarbKcal.Low)))–@Number(Energy(withFuel.Sum(e => e.Fuel!.CarbKcal.High))) @EnergyUnitCode (@withFuel.Length of @cardio.Length sessions)</p>
+                    <p>Fat @Number(Energy(withFuel.Sum(e => e.Fuel!.FatKcal.Low)))–@Number(Energy(withFuel.Sum(e => e.Fuel!.FatKcal.High))) @EnergyUnitCode · Carbohydrate @Number(Energy(withFuel.Sum(e => e.Fuel!.CarbKcal.Low)))–@Number(Energy(withFuel.Sum(e => e.Fuel!.CarbKcal.High))) @EnergyUnitCode (@withFuel.Length of @cardio.Count sessions)</p>
                 }
                 @if (withIntensity.Length > 0)
                 {
-                    <p>Low @Number(withIntensity.Sum(e => e.Intensity!.LowSeconds) / 60) min · Moderate @Number(withIntensity.Sum(e => e.Intensity!.ModerateSeconds) / 60) min · High @Number(withIntensity.Sum(e => e.Intensity!.HighSeconds) / 60) min (@withIntensity.Length of @cardio.Length sessions)</p>
+                    <p>Low @Number(withIntensity.Sum(e => e.Intensity!.LowSeconds) / 60) min · Moderate @Number(withIntensity.Sum(e => e.Intensity!.ModerateSeconds) / 60) min · High @Number(withIntensity.Sum(e => e.Intensity!.HighSeconds) / 60) min (@withIntensity.Length of @cardio.Count sessions)</p>
                 }
                 <p class="muted small">Saved session estimates; later physiology or zone changes leave them unchanged. Not added to your calorie target.</p>
                 @foreach (var session in cardio)
@@ -158,7 +158,7 @@
 
         <section class="card" aria-labelledby="volume-title">
             <h2 id="volume-title">Training this week</h2>
-            @if (volume.Length == 0) { <p class="muted">No completed work sets this week.</p> }
+            @if (volume.Count == 0) { <p class="muted">No completed work sets this week.</p> }
             else
             {
                 <table><thead><tr><th scope="col">Primary muscle</th><th scope="col">Sets</th><th scope="col">Volume (@Workouts.LoadUnit × reps)</th></tr></thead>
@@ -175,7 +175,7 @@
         <PlateCalculator @key="watchedProfile" />
         <section class="card" aria-labelledby="records-title">
             <h2 id="records-title">Personal records</h2>
-            @if (records.Length == 0)
+            @if (records.Count == 0)
             {
                 <p class="muted">None yet. A set that beats your earlier best for an exercise shows up here.</p>
             }
@@ -196,7 +196,7 @@
             }
         </section>
 
-        @if (recent.Length > 0)
+        @if (recent.Count > 0)
         {
             <section class="card" aria-labelledby="recent-title">
                 <h2 id="recent-title">Recent workouts</h2>
@@ -225,13 +225,13 @@
     private bool busy;
     private string? error;
     private SessionRow? active;
-    private TemplateRow[] templates = [];
+    private List<TemplateRow> templates = [];
     private IReadOnlyList<PlannedWorkout> planned = [];
-    private PersonalRecordRow[] records = [];
-    private SessionRow[] recent = [];
-    private CardioSessionRow[] cardio = [];
-    private MuscleVolumeRow[] volume = [];
-    private E1rmPoint[] history = [];
+    private List<PersonalRecordRow> records = [];
+    private List<SessionRow> recent = [];
+    private List<CardioSessionRow> cardio = [];
+    private List<MuscleVolumeRow> volume = [];
+    private List<E1rmPoint> history = [];
     private string historyExercise = "";
     private async Task LoadHistoryAsync()
     {

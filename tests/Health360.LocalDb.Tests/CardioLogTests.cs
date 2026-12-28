@@ -2,6 +2,7 @@ using Health360.Contracts.Training;
 using Health360.Domain.Physiology;
 using Health360.Domain.Training;
 using Health360.LocalDb.Tests.Support;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb.Tests;
 
@@ -124,7 +125,7 @@ public sealed class CardioLogTests
         await Assert.ThrowsAsync<ArgumentException>(() => CardioLog.SaveAsync(t.Db, Profile, new("12020", 0), Physiology, null, Clock));
 
         Assert.Empty(await CardioLog.SessionsAsync(t.Db, Profile, Day, Day));
-        Assert.Equal(0, await t.Db.Get<long>("SELECT count(*) FROM ps_crud", []));
+        Assert.Equal(0, await t.Db.Get("SELECT count(*) AS n FROM ps_crud", [], row => row.GetLong("n")));
     }
 
     [Fact]
@@ -149,9 +150,14 @@ public sealed class CardioLogTests
     [InlineData("{\"version\":999}")]
     public void Unreadable_or_future_snapshots_are_not_displayed(string? json) => Assert.Null(CardioJson.Parse(json));
 
-    private sealed class EnergyEstimateRow
+    private sealed class EnergyEstimateRow : IFromRow<EnergyEstimateRow>
     {
         public string Value { get; set; } = "";
+
+        public static EnergyEstimateRow FromRow(IQueryRow row) => new()
+        {
+            Value = row.GetStringOr("Value", ""),
+        };
     }
 
     private static Task<PowerSync.Common.DB.NonQueryResult> AddZonesAsync(TestDatabase t, string id, string profile, string sport, string date, string boundaries, string basis = "custom") =>

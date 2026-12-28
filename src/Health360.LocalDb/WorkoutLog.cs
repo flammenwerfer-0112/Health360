@@ -9,7 +9,7 @@ using PowerSync.Common.DB;
 namespace Health360.LocalDb;
 
 /// <summary>One <c>workout_sessions</c> row as the Train tab lists it.</summary>
-public sealed class SessionRow
+public sealed class SessionRow : IFromRow<SessionRow>
 {
     public string Id { get; set; } = "";
 
@@ -30,6 +30,19 @@ public sealed class SessionRow
     public string? EnergyEstimate { get; set; }
 
     public long CompletedSets { get; set; }
+
+    public static SessionRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        TemplateId = row.GetStringOrNull("TemplateId"),
+        TemplateName = row.GetStringOrNull("TemplateName"),
+        Kind = row.GetStringOr("Kind", ""),
+        StartedAt = row.GetStringOr("StartedAt", ""),
+        EndedAt = row.GetStringOrNull("EndedAt"),
+        LocalDate = row.GetStringOr("LocalDate", ""),
+        EnergyEstimate = row.GetStringOrNull("EnergyEstimate"),
+        CompletedSets = row.GetLongOrZero("CompletedSets"),
+    };
 }
 
 /// <summary>One set in the logger, as entered, with what the logger computed for it.</summary>
@@ -71,7 +84,7 @@ public sealed record LoggedExercise(
 }
 
 /// <summary>One <c>personal_records</c> row with its exercise's name.</summary>
-public sealed class PersonalRecordRow
+public sealed class PersonalRecordRow : IFromRow<PersonalRecordRow>
 {
     public string Id { get; set; } = "";
 
@@ -96,14 +109,35 @@ public sealed class PersonalRecordRow
     public string AchievedAt { get; set; } = "";
 
     public string LocalDate { get; set; } = "";
+
+    public static PersonalRecordRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        ExerciseId = row.GetStringOr("ExerciseId", ""),
+        ExerciseName = row.GetStringOr("ExerciseName", ""),
+        Kind = row.GetStringOr("Kind", ""),
+        Value = row.GetDoubleOrZero("Value"),
+        WeightKg = row.GetDoubleOrZero("WeightKg"),
+        Reps = row.GetLongOrZero("Reps"),
+        E1rmFormula = row.GetStringOrNull("E1rmFormula"),
+        SetLogId = row.GetStringOr("SetLogId", ""),
+        AchievedAt = row.GetStringOr("AchievedAt", ""),
+        LocalDate = row.GetStringOr("LocalDate", ""),
+    };
 }
 
 /// <summary>The best e1RM of an exercise on one day.</summary>
-public sealed class E1rmPoint
+public sealed class E1rmPoint : IFromRow<E1rmPoint>
 {
     public string LocalDate { get; set; } = "";
 
     public double E1rmKg { get; set; }
+
+    public static E1rmPoint FromRow(IQueryRow row) => new()
+    {
+        LocalDate = row.GetStringOr("LocalDate", ""),
+        E1rmKg = row.GetDoubleOrZero("E1rmKg"),
+    };
 }
 
 /// <summary>
@@ -153,8 +187,8 @@ public static partial class WorkoutLog
         return await db.GetOptional<SessionRow>(ActiveSql, [profileId]).ConfigureAwait(false);
     }
 
-    /// <summary>The session in progress, now and after every change (an empty array when there is none).</summary>
-    public static IAsyncEnumerable<SessionRow[]> WatchActiveSession(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
+    /// <summary>The session in progress, now and after every change (an empty list when there is none).</summary>
+    public static IAsyncEnumerable<List<SessionRow>> WatchActiveSession(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<SessionRow>(ActiveSql, [profileId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
@@ -165,7 +199,7 @@ public static partial class WorkoutLog
     /// the schedule, records and the exercise library, whether written here or synced from another device. It reads
     /// one row of counts; the caller reloads what it shows.
     /// </summary>
-    public static IAsyncEnumerable<ChangeStamp[]> WatchTrainChanges(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<ChangeStamp>> WatchTrainChanges(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<ChangeStamp>(
@@ -183,7 +217,7 @@ public static partial class WorkoutLog
     }
 
     /// <summary>The profile's finished sessions, newest first.</summary>
-    public static async Task<SessionRow[]> RecentSessionsAsync(IPowerSyncDatabase db, string profileId, int limit = 20)
+    public static async Task<List<SessionRow>> RecentSessionsAsync(IPowerSyncDatabase db, string profileId, int limit = 20)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<SessionRow>(
@@ -221,7 +255,7 @@ public static partial class WorkoutLog
                 throw new InvalidOperationException("Finish or discard the workout in progress first.");
             }
 
-            TemplateExerciseRow[] exercises = [];
+            List<TemplateExerciseRow> exercises = [];
             if (templateId is not null)
             {
                 _ = await tx.GetOptional<WorkoutPlans.IdOnly>(
@@ -234,7 +268,7 @@ public static partial class WorkoutLog
                 "INSERT INTO workout_sessions (id, profile_id, template_id, kind, started_at, local_date, created_at, updated_at) " +
                 "VALUES (?, ?, ?, 'strength', ?, ?, ?, ?)",
                 [id, profileId, templateId, now, Timestamps.LocalDate(clock), now, now]).ConfigureAwait(false);
-            for (var i = 0; i < exercises.Length; i++)
+            for (var i = 0; i < exercises.Count; i++)
             {
                 var suggestion = await WorkoutProgression.SuggestAsync(tx, profileId, templateId!, exercises, i, now).ConfigureAwait(false);
 
@@ -470,7 +504,8 @@ public static partial class WorkoutLog
             if (physiology is not null)
             {
                 // Lifting time runs to the last completed set, not to when Finish is tapped: a workout left open isn't billed for the wait.
-                var session = await tx.Get<SessionRow>("SELECT started_at AS StartedAt FROM workout_sessions WHERE id = ? AND profile_id = ?", [sessionId, profileId]).ConfigureAwait(false);
+                var startedAt = await tx.Get("SELECT started_at AS StartedAt FROM workout_sessions WHERE id = ? AND profile_id = ?", [sessionId, profileId],
+                    row => row.GetStringOr("StartedAt", "")).ConfigureAwait(false);
                 var completed = await tx.GetAll<CompletedAt>(
                     "SELECT s.completed_at AS Value FROM set_logs s JOIN session_exercises se ON se.id = s.session_exercise_id AND se.profile_id = s.profile_id " +
                     "WHERE se.session_id = ? AND s.profile_id = ? AND s.completed_at IS NOT NULL", [sessionId, profileId]).ConfigureAwait(false);
@@ -485,7 +520,7 @@ public static partial class WorkoutLog
                 }
 
                 if (end is { } last
-                    && DateTimeOffset.TryParse(session.StartedAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var start))
+                    && DateTimeOffset.TryParse(startedAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var start))
                 {
                     var duration = (last - start).TotalSeconds;
                     if (duration is > 0 and <= 86400)
@@ -539,7 +574,7 @@ public static partial class WorkoutLog
     }
 
     /// <summary>The profile's records, newest first; one exercise's when <paramref name="exerciseId"/> is given.</summary>
-    public static async Task<PersonalRecordRow[]> RecordsAsync(IPowerSyncDatabase db, string profileId, string? exerciseId = null)
+    public static async Task<List<PersonalRecordRow>> RecordsAsync(IPowerSyncDatabase db, string profileId, string? exerciseId = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<PersonalRecordRow>(
@@ -552,7 +587,7 @@ public static partial class WorkoutLog
     }
 
     /// <summary>An exercise's best e1RM per day, oldest first (canonical kg).</summary>
-    public static async Task<E1rmPoint[]> E1rmHistoryAsync(IPowerSyncDatabase db, string profileId, string exerciseId)
+    public static async Task<List<E1rmPoint>> E1rmHistoryAsync(IPowerSyncDatabase db, string profileId, string exerciseId)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<E1rmPoint>(
@@ -617,15 +652,16 @@ public static partial class WorkoutLog
         {
             // Only sets completed before this one: a record is against what came before it, so editing an older set
             // never takes away the record it set at the time because of a later, better set.
-            var earlier = await tx.GetAll<SetForRecords>(
-                "SELECT s.set_type AS SetType, s.reps AS Reps, s.weight_kg AS WeightKg FROM set_logs s " +
+            var earlier = await tx.GetAll(
+                "SELECT s.reps AS Reps, s.weight_kg AS WeightKg FROM set_logs s " +
                 "JOIN session_exercises se ON se.id = s.session_exercise_id " +
                 "WHERE s.profile_id = ? AND se.exercise_id = ? AND s.id <> ? AND s.completed_at IS NOT NULL AND s.set_type <> 'warmup' " +
                 $"AND s.weight_kg > 0 AND s.reps >= 1 AND ({Instant("s.completed_at")} < (SELECT {Instant("t")} FROM (SELECT ? AS t)) " +
                 $"OR ({Instant("s.completed_at")} = (SELECT {Instant("t")} FROM (SELECT ? AS t)) AND s.id < ?))",
-                [profileId, set.ExerciseId, setId, completedAt, completedAt, setId]).ConfigureAwait(false);
+                [profileId, set.ExerciseId, setId, completedAt, completedAt, setId],
+                row => (WeightKg: row.GetDouble("WeightKg"), Reps: (int)row.GetLong("Reps"))).ConfigureAwait(false);
             // Earlier estimates are recomputed with this formula, so a record never comes from comparing two formulas.
-            var lifted = earlier.Select(s => new LiftedSet(s.WeightKg!.Value, (int)s.Reps!.Value, E1rmFor("working", true, s.WeightKg, (int)s.Reps!.Value, formula)))
+            var lifted = earlier.Select(s => new LiftedSet(s.WeightKg, s.Reps, E1rmFor("working", true, s.WeightKg, s.Reps, formula)))
                 .ToList();
             records = PersonalRecords.Detect(lifted, new LiftedSet(kg, count, e1rm));
         }
@@ -727,7 +763,7 @@ public static partial class WorkoutLog
                 Weight = suggestion.Load,
                 WeightUnit = suggestion.Unit,
             }))
-            : last.Length > 0 && !fromSchemeFirst
+            : last.Count > 0 && !fromSchemeFirst
             ? last
             : scheme is not null
                 // A row with a rule but no load to suggest yet keeps last time's warm-ups before its scheme's work sets.
@@ -794,7 +830,7 @@ public static partial class WorkoutLog
         }
     }
 
-    private static List<LoggedExercise> Group(FlatSetRow[] rows)
+    private static List<LoggedExercise> Group(List<FlatSetRow> rows)
     {
         var exercises = new List<LoggedExercise>();
         foreach (var group in rows.GroupBy(r => r.SessionExerciseId))
@@ -825,12 +861,17 @@ public static partial class WorkoutLog
     }
 
     /// <summary>A summary of the Train tab's tables; only its changing matters.</summary>
-    public sealed class ChangeStamp
+    public sealed class ChangeStamp : IFromRow<ChangeStamp>
     {
         public string? Stamp { get; set; }
+
+        public static ChangeStamp FromRow(IQueryRow row) => new()
+        {
+            Stamp = row.GetStringOrNull("Stamp"),
+        };
     }
 
-    internal sealed class FlatSetRow
+    internal sealed class FlatSetRow : IFromRow<FlatSetRow>
     {
         public string? Superset { get; set; }
         public string SessionExerciseId { get; set; } = "";
@@ -872,9 +913,34 @@ public static partial class WorkoutLog
         public double? Distance { get; set; }
 
         public string? DistanceUnit { get; set; }
+
+        public static FlatSetRow FromRow(IQueryRow row) => new()
+        {
+            Superset = row.GetStringOrNull("Superset"),
+            SessionExerciseId = row.GetStringOr("SessionExerciseId", ""),
+            ExerciseId = row.GetStringOr("ExerciseId", ""),
+            ExerciseName = row.GetStringOrNull("ExerciseName"),
+            TrackingType = row.GetStringOrNull("TrackingType"),
+            ExercisePosition = row.GetLongOrZero("ExercisePosition"),
+            SetId = row.GetStringOrNull("SetId"),
+            SetPosition = row.GetLongOrNull("SetPosition"),
+            SetType = row.GetStringOrNull("SetType"),
+            Reps = row.GetLongOrNull("Reps"),
+            Weight = row.GetDoubleOrNull("Weight"),
+            WeightUnit = row.GetStringOrNull("WeightUnit"),
+            WeightKg = row.GetDoubleOrNull("WeightKg"),
+            Rpe = row.GetDoubleOrNull("Rpe"),
+            Rir = row.GetLongOrNull("Rir"),
+            CompletedAt = row.GetStringOrNull("CompletedAt"),
+            E1rmKg = row.GetDoubleOrNull("E1rmKg"),
+            IsPr = row.GetLongOrNull("IsPr"),
+            DurationSeconds = row.GetDoubleOrNull("DurationSeconds"),
+            Distance = row.GetDoubleOrNull("Distance"),
+            DistanceUnit = row.GetStringOrNull("DistanceUnit"),
+        };
     }
 
-    internal sealed class SetValues
+    internal sealed class SetValues : IFromRow<SetValues>
     {
         public long Position { get; set; }
 
@@ -891,9 +957,21 @@ public static partial class WorkoutLog
         public double? Distance { get; set; }
 
         public string? DistanceUnit { get; set; }
+
+        public static SetValues FromRow(IQueryRow row) => new()
+        {
+            Position = row.GetLongOrZero("Position"),
+            SetType = row.GetStringOr("SetType", "working"),
+            Reps = row.GetLongOrNull("Reps"),
+            Weight = row.GetDoubleOrNull("Weight"),
+            WeightUnit = row.GetStringOrNull("WeightUnit"),
+            DurationSeconds = row.GetDoubleOrNull("DurationSeconds"),
+            Distance = row.GetDoubleOrNull("Distance"),
+            DistanceUnit = row.GetStringOrNull("DistanceUnit"),
+        };
     }
 
-    internal sealed class SetForRecords
+    internal sealed class SetForRecords : IFromRow<SetForRecords>
     {
         public string SetType { get; set; } = "";
 
@@ -904,9 +982,18 @@ public static partial class WorkoutLog
         public string ExerciseId { get; set; } = "";
 
         public string LocalDate { get; set; } = "";
+
+        public static SetForRecords FromRow(IQueryRow row) => new()
+        {
+            SetType = row.GetStringOr("SetType", ""),
+            Reps = row.GetLongOrNull("Reps"),
+            WeightKg = row.GetDoubleOrNull("WeightKg"),
+            ExerciseId = row.GetStringOr("ExerciseId", ""),
+            LocalDate = row.GetStringOr("LocalDate", ""),
+        };
     }
 
-    internal sealed class StoredSet
+    internal sealed class StoredSet : IFromRow<StoredSet>
     {
         public string SetType { get; set; } = "working";
 
@@ -927,16 +1014,36 @@ public static partial class WorkoutLog
         public long? Rir { get; set; }
 
         public string? CompletedAt { get; set; }
+
+        public static StoredSet FromRow(IQueryRow row) => new()
+        {
+            SetType = row.GetStringOr("SetType", "working"),
+            Reps = row.GetLongOrNull("Reps"),
+            Weight = row.GetDoubleOrNull("Weight"),
+            WeightUnit = row.GetStringOrNull("WeightUnit"),
+            DurationSeconds = row.GetDoubleOrNull("DurationSeconds"),
+            Distance = row.GetDoubleOrNull("Distance"),
+            DistanceUnit = row.GetStringOrNull("DistanceUnit"),
+            Rpe = row.GetDoubleOrNull("Rpe"),
+            Rir = row.GetLongOrNull("Rir"),
+            CompletedAt = row.GetStringOrNull("CompletedAt"),
+        };
     }
 
-    internal sealed class HeldRecord
+    internal sealed class HeldRecord : IFromRow<HeldRecord>
     {
         public string Kind { get; set; } = "";
 
         public double Value { get; set; }
+
+        public static HeldRecord FromRow(IQueryRow row) => new()
+        {
+            Kind = row.GetStringOr("Kind", ""),
+            Value = row.GetDoubleOrZero("Value"),
+        };
     }
 
-    internal sealed class SetState
+    internal sealed class SetState : IFromRow<SetState>
     {
         public string? CompletedAt { get; set; }
 
@@ -949,25 +1056,55 @@ public static partial class WorkoutLog
         public string? TrackingType { get; set; }
 
         public string? EndedAt { get; set; }
+
+        public static SetState FromRow(IQueryRow row) => new()
+        {
+            CompletedAt = row.GetStringOrNull("CompletedAt"),
+            Reps = row.GetLongOrNull("Reps"),
+            DurationSeconds = row.GetDoubleOrNull("DurationSeconds"),
+            Distance = row.GetDoubleOrNull("Distance"),
+            TrackingType = row.GetStringOrNull("TrackingType"),
+            EndedAt = row.GetStringOrNull("EndedAt"),
+        };
     }
 
-    internal sealed class SessionState
+    internal sealed class SessionState : IFromRow<SessionState>
     {
         public string? EndedAt { get; set; }
+
+        public static SessionState FromRow(IQueryRow row) => new()
+        {
+            EndedAt = row.GetStringOrNull("EndedAt"),
+        };
     }
 
-    internal sealed class SessionOf
+    internal sealed class SessionOf : IFromRow<SessionOf>
     {
         public string SessionId { get; set; } = "";
+
+        public static SessionOf FromRow(IQueryRow row) => new()
+        {
+            SessionId = row.GetStringOr("SessionId", ""),
+        };
     }
 
-    internal sealed class Count
+    internal sealed class Count : IFromRow<Count>
     {
         public long N { get; set; }
+
+        public static Count FromRow(IQueryRow row) => new()
+        {
+            N = row.GetLongOrZero("N"),
+        };
     }
 
-    internal sealed class CompletedAt
+    internal sealed class CompletedAt : IFromRow<CompletedAt>
     {
         public string Value { get; set; } = "";
+
+        public static CompletedAt FromRow(IQueryRow row) => new()
+        {
+            Value = row.GetStringOr("Value", ""),
+        };
     }
 }

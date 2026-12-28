@@ -74,8 +74,7 @@ public sealed class CatalogueFoodTests : AppTestContext
         var copy = (await FoodLibrary.GetAsync(App.Database.Db, CopyId))!;
         Assert.Equal((Household, "usda_fdc"), (copy.HouseholdId, copy.Source));
         // The copy and the entry upload; the copy names its catalogue food, which the server fills it from.
-        Assert.Equal(1, await App.Database.Db.Get<long>(
-            "SELECT count(*) FROM ps_crud WHERE json_extract(data, '$.type') = 'foods' AND json_extract(data, '$.data.copied_from') = ?", [Chicken]));
+        Assert.Equal(1, await App.Database.Db.Get("SELECT count(*) AS n FROM ps_crud WHERE json_extract(data, '$.type') = 'foods' AND json_extract(data, '$.data.copied_from') = ?", [Chicken], row => row.GetLong("n")));
 
         // Searched again, by words that match the catalogue name separately, the food is the household's: listed with
         // its foods, not offered from the catalogue again.
@@ -198,7 +197,7 @@ public sealed class CatalogueFoodTests : AppTestContext
         await ClickAsync(cut, "[aria-label='Use Chicken breast from the USDA catalogue']");
         cut.WaitForAssertion(() => cut.Find("#log-food"), Wait);
         Assert.Contains("Chicken breast", cut.Find("#log-food-form").TextContent, StringComparison.Ordinal);
-        Assert.Equal(1, await App.Database.Db.Get<long>("SELECT count(*) FROM foods WHERE copied_from = ?", [Chicken]));
+        Assert.Equal(1, await App.Database.Db.Get("SELECT count(*) AS n FROM foods WHERE copied_from = ?", [Chicken], row => row.GetLong("n")));
         Assert.NotNull(await FoodLibrary.GetAsync(App.Database.Db, copyId));
     }
 

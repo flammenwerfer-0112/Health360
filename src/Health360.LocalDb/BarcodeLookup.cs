@@ -107,7 +107,7 @@ public sealed class BarcodeLookup(IPowerSyncDatabase db, IEnumerable<IBarcodeOnl
             .ThenBy(s => s.index)
             .Select(s => s.source)
             .ToList();
-        if (household.Length > 0)
+        if (household.Count > 0)
         {
             return new BarcodeLookupResult(BarcodeLookupStatus.Household, gtin, household, null, [], online.Count);
         }

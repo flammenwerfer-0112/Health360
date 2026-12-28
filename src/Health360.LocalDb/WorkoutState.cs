@@ -1,4 +1,5 @@
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
@@ -15,8 +16,13 @@ public static class WorkoutState
     public static Task DeleteAsync(IPowerSyncDatabase db, string profileId, string key) =>
         db.Execute("DELETE FROM workout_state WHERE id = ? AND profile_id = ?", [profileId + "/" + key, profileId]);
 
-    public sealed class ValueRow
+    public sealed class ValueRow : IFromRow<ValueRow>
     {
         public string? Value { get; set; }
+
+        public static ValueRow FromRow(IQueryRow row) => new()
+        {
+            Value = row.GetStringOrNull("Value"),
+        };
     }
 }

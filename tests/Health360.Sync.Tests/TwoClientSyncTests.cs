@@ -4,6 +4,7 @@ using Health360.Contracts.Training;
 using Health360.Domain.Training;
 using Health360.Domain.Units;
 using Health360.Sync.Tests.Support;
+using PowerSync.Common.DB;
 
 namespace Health360.Sync.Tests;
 
@@ -70,10 +71,8 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         await A1.DrainAsync();
     }
 
-    // PowerSync.Common 1.0.0 drops an upload request that arrives while an upload pass is finishing, and a weigh-in
-    // written right after the previous one was sent often lands there. LocalDatabase asks again while writes wait (see
-    // NudgeUploadsAsync), so each one still goes out while the device stays connected. Without that, this fails within
-    // the first few weigh-ins.
+    // PowerSync.Common 1.0.0 dropped an upload request that arrived while an upload pass was finishing, and a weigh-in
+    // written right after the previous one was sent often landed there and stayed unsent. 1.0.1 queues the request.
     [Fact]
     public async Task AWeighInRightAfterTheLastOneWasSentStillUploadsWhileConnected()
     {
@@ -142,7 +141,7 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         Assert.Equal(expected.Kcal, actual.Kcal);
         Assert.Equal(2, actual.Version);
         // The summary another device sees must keep the version-2 fields the server's privacy trigger rewrites.
-        var summary = CardioJson.Parse(await A2.Db.Get<string>("SELECT energy_estimate FROM workout_sessions WHERE id = ?", [cardio]))!;
+        var summary = CardioJson.Parse(await A2.Db.Get("SELECT energy_estimate FROM workout_sessions WHERE id = ?", [cardio], row => row.GetString("energy_estimate")))!;
         Assert.NotNull(summary.Fuel);
         Assert.NotNull(summary.Intensity);
         Assert.Equal((expected.Fuel, expected.Intensity, expected.ElevationMetres, expected.Entry.Elevation, expected.Entry.ElevationUnit),
@@ -298,7 +297,7 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
 
         await A2.ConnectAsync();
         await A2.DrainAsync();
-        Assert.True((await FailedAsync(A2, pinId)).Length == 0, await DescribeAsync(A2, profile));
+        Assert.True((await FailedAsync(A2, pinId)).Count == 0, await DescribeAsync(A2, profile));
         foreach (var device in new[] { A1, A2 })
         {
             try
@@ -332,7 +331,7 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         // Unpinning reaches the other device too, and leaves Alex's profile as other tests expect it.
         await MetricPins.UnpinAsync(A1.Db, profile, "max_hr");
         await A1.DrainAsync();
-        await Wait.ForAsync(() => MetricPins.ListAsync(A2.Db, profile), pins => pins.Length == 0);
+        await Wait.ForAsync(() => MetricPins.ListAsync(A2.Db, profile), pins => pins.Count == 0);
         Assert.Empty(await FailedAsync(A1, pinId));
     }
 
@@ -368,7 +367,7 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         await A1.DrainAsync();
         await A1.DisconnectAsync();
         var id = await A1.AddWeightAsync(83);
-        var queued = await A1.Db.Get<string>("SELECT data FROM ps_crud WHERE json_extract(data, '$.id') = ?", [id]);
+        var queued = await A1.Db.Get("SELECT data FROM ps_crud WHERE json_extract(data, '$.id') = ?", [id], row => row.GetString("data"));
         var data = (JsonObject)JsonNode.Parse(queued)!["data"]!;
         // The first attempt, whose answer was lost: it went out exactly as Uploads would send it.
         await A1.Writer.PutAsync("measurements", id, Uploads.ToServerRow("measurements", data), TestContext.Current.CancellationToken);
@@ -482,20 +481,27 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
             string.Join(", ", failed.Select(f => $"{f.Op} {f.TableName} {f.ErrorCode}: {f.ErrorMessage}")) + "]";
     }
 
-    private static async Task<FailedRow[]> FailedAsync(Device device, string rowId) =>
+    private static async Task<List<FailedRow>> FailedAsync(Device device, string rowId) =>
         await device.Db.GetAll<FailedRow>(
             "SELECT id AS Id, op AS Op, error_code AS ErrorCode FROM failed_uploads WHERE row_id = ?", [rowId]);
 
-    public sealed class FailedRow
+    public sealed class FailedRow : IFromRow<FailedRow>
     {
         public string Id { get; set; } = "";
 
         public string Op { get; set; } = "";
 
         public string? ErrorCode { get; set; }
+
+        public static FailedRow FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            Op = row.GetStringOr("Op", ""),
+            ErrorCode = row.GetStringOrNull("ErrorCode"),
+        };
     }
 
-    public sealed class FailedDetail
+    public sealed class FailedDetail : IFromRow<FailedDetail>
     {
         public string TableName { get; set; } = "";
 
@@ -504,9 +510,17 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         public string? ErrorCode { get; set; }
 
         public string? ErrorMessage { get; set; }
+
+        public static FailedDetail FromRow(IQueryRow row) => new()
+        {
+            TableName = row.GetStringOr("TableName", ""),
+            Op = row.GetStringOr("Op", ""),
+            ErrorCode = row.GetStringOrNull("ErrorCode"),
+            ErrorMessage = row.GetStringOrNull("ErrorMessage"),
+        };
     }
 
-    public sealed class MeasurementRow
+    public sealed class MeasurementRow : IFromRow<MeasurementRow>
     {
         public double Value { get; set; }
 
@@ -517,24 +531,50 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         public string Category { get; set; } = "";
 
         public string? GroupId { get; set; }
+
+        public static MeasurementRow FromRow(IQueryRow row) => new()
+        {
+            Value = row.GetDoubleOrZero("Value"),
+            Unit = row.GetStringOr("Unit", ""),
+            ValueCanonical = row.GetDoubleOrZero("ValueCanonical"),
+            Category = row.GetStringOr("Category", ""),
+            GroupId = row.GetStringOrNull("GroupId"),
+        };
     }
 
-    public sealed class ZoneRow
+    public sealed class ZoneRow : IFromRow<ZoneRow>
     {
         public string? BoundariesCanonical { get; set; }
+
+        public static ZoneRow FromRow(IQueryRow row) => new()
+        {
+            BoundariesCanonical = row.GetStringOrNull("BoundariesCanonical"),
+        };
     }
 
-    public sealed class SettingsRow
+    public sealed class SettingsRow : IFromRow<SettingsRow>
     {
         public string? UnitPrefs { get; set; }
 
         public long Flag { get; set; }
+
+        public static SettingsRow FromRow(IQueryRow row) => new()
+        {
+            UnitPrefs = row.GetStringOrNull("UnitPrefs"),
+            Flag = row.GetLongOrZero("Flag"),
+        };
     }
 
-    public sealed class ProfileRow
+    public sealed class ProfileRow : IFromRow<ProfileRow>
     {
         public string? UnitPrefs { get; set; }
 
         public double? HeightCm { get; set; }
+
+        public static ProfileRow FromRow(IQueryRow row) => new()
+        {
+            UnitPrefs = row.GetStringOrNull("UnitPrefs"),
+            HeightCm = row.GetDoubleOrNull("HeightCm"),
+        };
     }
 }

@@ -1,4 +1,5 @@
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
@@ -19,7 +20,7 @@ public enum PhotoUploadState
 }
 
 /// <summary>One <c>progress_photos</c> row with the state of its files, as the Body tab lists them.</summary>
-public sealed class ProgressPhotoRow
+public sealed class ProgressPhotoRow : IFromRow<ProgressPhotoRow>
 {
     public string Id { get; set; } = "";
 
@@ -50,6 +51,20 @@ public sealed class ProgressPhotoRow
     /// <summary>1 when a write of its row is quarantined; the code may be missing.</summary>
     public long RowRejected { get; set; }
 
+    public static ProgressPhotoRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        Pose = row.GetStringOr("Pose", ""),
+        TakenAt = row.GetStringOr("TakenAt", ""),
+        LocalDate = row.GetStringOr("LocalDate", ""),
+        Queued = row.GetLongOrZero("Queued"),
+        FailedAt = row.GetStringOrNull("FailedAt"),
+        ErrorCode = row.GetStringOrNull("ErrorCode"),
+        RowPending = row.GetLongOrZero("RowPending"),
+        RowErrorCode = row.GetStringOrNull("RowErrorCode"),
+        RowRejected = row.GetLongOrZero("RowRejected"),
+    };
+
     /// <summary>True when the files were refused (retried here); a refused row is retried from Settings.</summary>
     public bool FilesFailed => Queued != 0 && FailedAt is not null;
 
@@ -76,13 +91,13 @@ public static class ProgressPhotos
         "WHERE p.profile_id = ? ORDER BY p.taken_at DESC, p.id DESC";
 
     /// <summary>The profile's photos, now and after every change to them or their uploads.</summary>
-    public static IAsyncEnumerable<ProgressPhotoRow[]> Watch(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<ProgressPhotoRow>> Watch(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<ProgressPhotoRow>(MineSql, [profileId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
-    public static async Task<ProgressPhotoRow[]> ListAsync(IPowerSyncDatabase db, string profileId)
+    public static async Task<List<ProgressPhotoRow>> ListAsync(IPowerSyncDatabase db, string profileId)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<ProgressPhotoRow>(MineSql, [profileId]).ConfigureAwait(false);

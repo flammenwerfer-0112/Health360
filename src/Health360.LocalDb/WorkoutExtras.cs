@@ -1,18 +1,26 @@
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
-public sealed class MuscleVolumeRow
+public sealed class MuscleVolumeRow : IFromRow<MuscleVolumeRow>
 {
     public string Muscle { get; set; } = "";
     public long Sets { get; set; }
     public double VolumeKg { get; set; }
+
+    public static MuscleVolumeRow FromRow(IQueryRow row) => new()
+    {
+        Muscle = row.GetStringOr("Muscle", ""),
+        Sets = row.GetLongOrZero("Sets"),
+        VolumeKg = row.GetDoubleOrZero("VolumeKg"),
+    };
 }
 
 public static partial class WorkoutLog
 {
     /// <summary>Completed non-warm-up sets for primary muscles only; each muscle gets the full set, never a guessed fraction.</summary>
-    public static Task<MuscleVolumeRow[]> MuscleVolumeAsync(IPowerSyncDatabase db, string profileId, DateOnly from, DateOnly to) =>
+    public static Task<List<MuscleVolumeRow>> MuscleVolumeAsync(IPowerSyncDatabase db, string profileId, DateOnly from, DateOnly to) =>
         db.GetAll<MuscleVolumeRow>("SELECT muscle.value AS Muscle, count(*) AS Sets, sum(coalesce(s.weight_kg * s.reps, 0)) AS VolumeKg " +
             "FROM set_logs s JOIN session_exercises se ON se.id = s.session_exercise_id AND se.profile_id = s.profile_id " +
             "JOIN workout_sessions ws ON ws.id = se.session_id AND ws.profile_id = s.profile_id " +
@@ -42,7 +50,7 @@ public static partial class WorkoutLog
             _ = await tx.GetOptional<WorkoutPlans.IdOnly>("SELECT id AS Id FROM exercises WHERE id = ?", [replacementId]).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The replacement has not synced.");
             if ((await tx.GetAll<WorkoutPlans.IdOnly>("SELECT id AS Id FROM set_logs WHERE session_exercise_id = ? AND completed_at IS NOT NULL", [sessionExerciseId])
-                .ConfigureAwait(false)).Length > 0)
+                .ConfigureAwait(false)).Count > 0)
             {
                 throw new InvalidOperationException("Keep completed sets under their original exercise. Add the replacement as another exercise.");
             }
@@ -58,12 +66,28 @@ public static partial class WorkoutLog
             "LEFT JOIN template_exercises te ON te.id = se.template_exercise_id AND te.profile_id = se.profile_id " +
             "WHERE se.id = ? AND se.profile_id = ?", [sessionExerciseId, profileId]).ConfigureAwait(false))?.Seconds ?? 90);
 
-    public sealed class RestRow { public long? Seconds { get; set; } }
-    public sealed class SwapRow
+    public sealed class RestRow : IFromRow<RestRow>
+    {
+        public long? Seconds { get; set; }
+
+        public static RestRow FromRow(IQueryRow row) => new()
+        {
+            Seconds = row.GetLongOrNull("Seconds"),
+        };
+    }
+    public sealed class SwapRow : IFromRow<SwapRow>
     {
         public string SessionId { get; set; } = "";
         public string ExerciseId { get; set; } = "";
         public long Position { get; set; }
         public string? TemplateExerciseId { get; set; }
+
+        public static SwapRow FromRow(IQueryRow row) => new()
+        {
+            SessionId = row.GetStringOr("SessionId", ""),
+            ExerciseId = row.GetStringOr("ExerciseId", ""),
+            Position = row.GetLongOrZero("Position"),
+            TemplateExerciseId = row.GetStringOrNull("TemplateExerciseId"),
+        };
     }
 }

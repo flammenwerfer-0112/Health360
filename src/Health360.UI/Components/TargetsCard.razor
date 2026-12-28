@@ -111,7 +111,7 @@
                     await InvokeAsync(() =>
                     {
                         if (token.IsCancellationRequested || started != generation) return;
-                        var stored = rows.Length == 1 ? rows[0].ToSettings() : null;
+                        var stored = rows.Count == 1 ? rows[0].ToSettings() : null;
                         saved = stored is not null;
                         settings = stored ?? StartingSettings(Foods.UnitPrefs);
                         failed = false;

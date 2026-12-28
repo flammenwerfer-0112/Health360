@@ -53,8 +53,8 @@ public sealed class SyncStateTests : IAsyncLifetime
         Assert.False(sync.Connected);
     }
 
-    // After an account switch, PowerSync.Common 1.0.0 can still apply the previous user's last status event once the
-    // database is cleared, and its HasSynced then stays true. The badge must not say "all synced" for the new user.
+    // After an account switch, PowerSync.Common 1.0.0 could still apply the previous user's last status event once the
+    // database is cleared, and its HasSynced then stayed true. The badge must not say "all synced" for the new user.
     [Fact]
     public async Task APreviousUsersSyncStatusLeftOverAfterAClearDoesNotCountAsSynced()
     {
@@ -76,7 +76,7 @@ public sealed class SyncStateTests : IAsyncLifetime
             Assert.False(sync.HasSynced);
 
             // A sync this database completed itself does count.
-            await db.Execute("INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, datetime())");
+            await db.Execute("INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, unixepoch() * 1000000)");
             await Until(() => sync.HasSynced);
         }
         finally
@@ -104,7 +104,7 @@ public sealed class SyncStateTests : IAsyncLifetime
             await db.Init();
             await using var sync = new SyncState(db, new App.NoWriter(), new FrozenClock(), NullLogger<SyncState>.Instance);
 
-            await db.Execute("INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, datetime())");
+            await db.Execute("INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, unixepoch() * 1000000)");
             db.ApplyLeftover(new SyncStatus(new SyncStatusOptions { HasSynced = true, LastSyncedAt = DateTime.UtcNow }));
             await Until(() => sync.HasSynced);
 

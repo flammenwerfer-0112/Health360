@@ -1,11 +1,12 @@
 using System.Globalization;
 using Health360.Domain.Nutrition;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
 /// <summary>One <c>saved_meals</c> row (U, synced on the me stream).</summary>
-public sealed class SavedMealRow
+public sealed class SavedMealRow : IFromRow<SavedMealRow>
 {
     public string Id { get; set; } = "";
 
@@ -13,10 +14,17 @@ public sealed class SavedMealRow
 
     /// <summary>How many items it was saved with; fewer on this device means the rest haven't synced yet.</summary>
     public long ItemCount { get; set; }
+
+    public static SavedMealRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        Name = row.GetStringOr("Name", ""),
+        ItemCount = row.GetLongOrZero("ItemCount"),
+    };
 }
 
 /// <summary>One <c>saved_meal_items</c> row: the snapshot of one thing in a saved meal, as a log entry keeps it.</summary>
-public sealed class SavedMealItemRow
+public sealed class SavedMealItemRow : IFromRow<SavedMealItemRow>
 {
     public string Id { get; set; } = "";
 
@@ -47,6 +55,24 @@ public sealed class SavedMealItemRow
 
     /// <summary>JSON text: codes whose amount is only a lower bound.</summary>
     public string? IncompleteNutrients { get; set; }
+
+    public static SavedMealItemRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        SavedMealId = row.GetStringOr("SavedMealId", ""),
+        Position = row.GetLongOrZero("Position"),
+        Name = row.GetStringOr("Name", ""),
+        Brand = row.GetStringOrNull("Brand"),
+        Quantity = row.GetDoubleOrNull("Quantity"),
+        QuantityUnit = row.GetStringOrNull("QuantityUnit"),
+        PortionName = row.GetStringOrNull("PortionName"),
+        Energy = row.GetDoubleOrNull("Energy"),
+        Protein = row.GetDoubleOrNull("Protein"),
+        Carbohydrate = row.GetDoubleOrNull("Carbohydrate"),
+        Fat = row.GetDoubleOrNull("Fat"),
+        Nutrients = row.GetStringOrNull("Nutrients"),
+        IncompleteNutrients = row.GetStringOrNull("IncompleteNutrients"),
+    };
 
     /// <summary>The item read as a log entry, so it is totalled exactly as the day is (<see cref="FoodLog.Total"/>).</summary>
     public FoodLogEntryRow AsEntry() => new()
@@ -123,7 +149,7 @@ public static class SavedMeals
         sql.Append("ORDER BY name COLLATE NOCASE, id LIMIT ?");
         parameters.Add(limit);
         var meals = await db.GetAll<SavedMealRow>(sql.ToString(), [.. parameters]).ConfigureAwait(false);
-        if (meals.Length == 0)
+        if (meals.Count == 0)
         {
             return [];
         }
@@ -171,7 +197,7 @@ public static class SavedMeals
             var found = await tx.GetAll<WorkoutPlans.IdOnly>(
                 $"SELECT id AS Id FROM food_log_entries WHERE profile_id = ? AND id IN ({string.Join(", ", entryIds.Select(_ => "?"))})",
                 [profileId, .. entryIds.Select(e => (object?)e)]).ConfigureAwait(false);
-            if (found.Length != entryIds.Count)
+            if (found.Count != entryIds.Count)
             {
                 throw new InvalidOperationException("Some of these entries are no longer on this device.");
             }
@@ -214,7 +240,7 @@ public static class SavedMeals
             var items = await tx.GetAll<WorkoutPlans.IdOnly>(
                 "SELECT id AS Id FROM saved_meal_items WHERE saved_meal_id = ? AND profile_id = ? ORDER BY position, id",
                 [savedMealId, profileId]).ConfigureAwait(false);
-            if (items.Length == 0 || items.Length != saved.ItemCount)
+            if (items.Count == 0 || items.Count != saved.ItemCount)
             {
                 throw new InvalidOperationException("Some of this saved meal's items haven't synced to this device yet.");
             }
@@ -234,7 +260,7 @@ public static class SavedMeals
             }
 
             var now = Timestamps.UtcNow(clock);
-            for (var i = 0; i < items.Length; i++)
+            for (var i = 0; i < items.Count; i++)
             {
                 var id = ExerciseLibrary.NewId(clock);
                 await tx.Execute(
@@ -266,9 +292,14 @@ public static class SavedMeals
         });
     }
 
-    private sealed class LoggedAtOnly
+    private sealed class LoggedAtOnly : IFromRow<LoggedAtOnly>
     {
         public string? LoggedAt { get; set; }
+
+        public static LoggedAtOnly FromRow(IQueryRow row) => new()
+        {
+            LoggedAt = row.GetStringOrNull("LoggedAt"),
+        };
     }
 
     private static string CheckName(string? name)

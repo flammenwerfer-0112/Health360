@@ -10,7 +10,7 @@ using PowerSync.Common.DB;
 namespace Health360.LocalDb;
 
 /// <summary>One <c>recipes</c> row (H, synced on the household stream).</summary>
-public sealed class RecipeRow
+public sealed class RecipeRow : IFromRow<RecipeRow>
 {
     public string Id { get; set; } = "";
 
@@ -27,10 +27,21 @@ public sealed class RecipeRow
 
     /// <summary>In grams; the server recomputes it, so a synced row carries the server's value.</summary>
     public double? CookedWeightG { get; set; }
+
+    public static RecipeRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        HouseholdId = row.GetStringOr("HouseholdId", ""),
+        Name = row.GetStringOr("Name", ""),
+        Servings = row.GetDoubleOrZero("Servings"),
+        CookedWeight = row.GetDoubleOrNull("CookedWeight"),
+        CookedWeightUnit = row.GetStringOrNull("CookedWeightUnit"),
+        CookedWeightG = row.GetDoubleOrNull("CookedWeightG"),
+    };
 }
 
 /// <summary>One <c>recipe_ingredients</c> row with its food, which is null when the food isn't on this device.</summary>
-public sealed class RecipeIngredientRow
+public sealed class RecipeIngredientRow : IFromRow<RecipeIngredientRow>
 {
     public string Id { get; set; } = "";
 
@@ -68,6 +79,28 @@ public sealed class RecipeIngredientRow
     public string? Nutrients100 { get; set; }
 
     public string? Portions { get; set; }
+
+    public static RecipeIngredientRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        RecipeId = row.GetStringOr("RecipeId", ""),
+        Position = row.GetLongOrZero("Position"),
+        FoodId = row.GetStringOr("FoodId", ""),
+        Quantity = row.GetDoubleOrZero("Quantity"),
+        QuantityUnit = row.GetStringOr("QuantityUnit", ""),
+        PortionName = row.GetStringOrNull("PortionName"),
+        Basis = row.GetStringOr("Basis", ""),
+        BaseAmount = row.GetDoubleOrZero("BaseAmount"),
+        FoodName = row.GetStringOrNull("FoodName"),
+        FoodBrand = row.GetStringOrNull("FoodBrand"),
+        FoodBasis = row.GetStringOrNull("FoodBasis"),
+        Energy100 = row.GetDoubleOrNull("Energy100"),
+        Protein100 = row.GetDoubleOrNull("Protein100"),
+        Carbohydrate100 = row.GetDoubleOrNull("Carbohydrate100"),
+        Fat100 = row.GetDoubleOrNull("Fat100"),
+        Nutrients100 = row.GetStringOrNull("Nutrients100"),
+        Portions = row.GetStringOrNull("Portions"),
+    };
 
     /// <summary>The ingredient's food, or null when it hasn't synced to this device (or can't be read).</summary>
     public LoggableFood? Food() => FoodName is null
@@ -135,7 +168,7 @@ public static class Recipes
     private const string IngredientsSql = IngredientsSelect + "WHERE i.recipe_id = ? ORDER BY i.position, i.id";
 
     /// <summary>The household recipes whose name contains <paramref name="query"/>, by name; all of them when it is empty.</summary>
-    public static Task<RecipeRow[]> SearchAsync(IPowerSyncDatabase db, string? query, int limit)
+    public static Task<List<RecipeRow>> SearchAsync(IPowerSyncDatabase db, string? query, int limit)
     {
         ArgumentNullException.ThrowIfNull(db);
         var pattern = "%" + EscapeLike(query?.Trim() ?? "") + "%";
@@ -254,7 +287,7 @@ public static class Recipes
         });
     }
 
-    internal static Task<RecipeIngredientRow[]> IngredientsAsync(ITransaction tx, string recipeId) =>
+    internal static Task<List<RecipeIngredientRow>> IngredientsAsync(ITransaction tx, string recipeId) =>
         tx.GetAll<RecipeIngredientRow>(IngredientsSql, [recipeId]);
 
     internal static Task<RecipeRow?> RecipeAsync(ITransaction tx, string recipeId) =>
@@ -298,7 +331,7 @@ public static class Recipes
     private static async Task<(string Basis, double BaseAmount)> ResolveAsync(ITransaction tx, string householdId, RecipeIngredientInput ingredient)
     {
         var row = await tx.GetOptional<FoodRow>(
-            "SELECT id AS Id, household_id AS HouseholdId, source AS Source, name AS Name, brand AS Brand, basis AS Basis, " +
+            "SELECT id AS Id, household_id AS HouseholdId, source AS Source, name AS Name, brand AS Brand, barcode AS Barcode, basis AS Basis, " +
             "energy_100 AS Energy100, protein_100 AS Protein100, carbohydrate_100 AS Carbohydrate100, fat_100 AS Fat100, " +
             "nutrients_100 AS Nutrients100, portions AS Portions FROM foods WHERE id = ? AND household_id = ?",
             [ingredient.FoodId, householdId]).ConfigureAwait(false)
