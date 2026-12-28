@@ -219,7 +219,7 @@ dotnet build src/Health360.Maui -t:InstallAndroidDependencies -f net11.0-android
 dotnet build src/Health360.Maui -f net11.0-android -p:AndroidSdkDirectory=$HOME/android-sdk
 ```
 
-On Windows, install `maui-windows` (same `--version`) and build with `-f net11.0-windows10.0.19041.0`.
+On Windows, install `maui-windows` as well as `maui-android` (same `--version`), because restore evaluates both targets, and build with `-f net11.0-windows10.0.19041.0`.
 
 ### Running the app
 

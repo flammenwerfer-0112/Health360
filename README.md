@@ -59,4 +59,4 @@ dotnet test --solution Health360.Core.slnf
 
 The default test run skips the database, Storage and two-client sync tests, which need the local Supabase and PowerSync services; [AGENTS.md](AGENTS.md#database-and-sync-validation) lists the commands.
 
-The MAUI app also needs the `maui-android` (any OS) or `maui-windows` (Windows) workload; see [docs/phase0b.md](docs/phase0b.md), which also covers running the backend locally. The Supabase and PowerSync cloud setup is in [docs/phase0.md](docs/phase0.md#cloud-setup-needs-your-accounts).
+The MAUI app also needs the `maui-android` workload on any OS, and `maui-windows` as well on Windows; see [docs/phase0b.md](docs/phase0b.md), which also covers running the backend locally. The Supabase and PowerSync cloud setup is in [docs/phase0.md](docs/phase0.md#cloud-setup-needs-your-accounts).
