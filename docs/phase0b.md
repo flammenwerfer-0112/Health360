@@ -138,7 +138,7 @@ HEALTH360_DRIFT_DATABASE='Host=127.0.0.1;Port=54322;Username=postgres;Password=p
   dotnet run --project tools/drift
 ```
 
-Exit codes: 0 matches, 1 drift (or an empty publication: migrations not applied), 2 no connection string, a malformed one, or no connection. The connection string is never printed. `tests/Health360.Drift.Tests` covers the comparison; CI's database job runs the tool against `supabase db start`. It works the same against `tools/db/test-local.sh`'s kind of database (the shim plus the migrations on a plain Postgres 16).
+Exit codes: 0 matches, 1 drift (or an empty publication: migrations not applied), 2 no connection string, a malformed one, or no connection. The connection string is never printed. `tests/Health360.Drift.Tests` covers the comparison; CI's database job runs the tool against `supabase db start`. It works the same against `tools/db/test-local.sh`'s kind of database (the shim plus the migrations on a plain Postgres).
 
 Not covered yet: the C# contracts (PLAN.md §2.2 lists them for `tools/drift`), since no contract mirrors a synced row yet.
 
@@ -208,7 +208,7 @@ HEALTH360_DRIFT_DATABASE='Host=127.0.0.1;Port=54322;Username=postgres;Password=p
 docker compose -f powersync/docker-compose.yml up -d    # PowerSync on :8080
 ```
 
-Without Docker, `bash tools/db/test-local.sh` runs the migrations and pgTAP tests against a plain local Postgres with pgTAP installed.
+Without Docker, `bash tools/db/test-local.sh` runs the migrations and pgTAP tests against a plain local Postgres with pgTAP installed. With `--dotnet` it also runs the drift check and the server and importer database tests.
 
 The MAUI app needs a workload:
 
