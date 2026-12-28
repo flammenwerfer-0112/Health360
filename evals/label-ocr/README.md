@@ -107,11 +107,14 @@ about accuracy; refusals and invalid answers are the model's and count as missed
 API.
 
 The **AI evals** workflow (`.github/workflows/evals.yml`) runs the same thing in GitHub Actions when started by
-hand (Actions, AI evals, Run workflow, on the branch to test, with an optional model). The live run uses the `evals`
-environment: create it under Settings, Environments, add the `ANTHROPIC_API_KEY` secret there, and add yourself as a
-required reviewer, so no branch's code gets the key without your approval. Pull requests that change the label
-prompt, schema, output reading, label checks or this folder get only the offline check, plus a reminder to run the
-live eval before merging. The report goes to the job summary and the readings to an artifact.
+hand (Actions, AI evals, Run workflow, on the branch to test, with an optional model). It reads the key from the
+`ANTHROPIC_API_KEY` repository secret (Settings, Secrets and variables, Actions). On GitHub Free a private repository
+has no environment secrets or required reviewers, so any workflow on a branch pushed to this repository could ask for
+that secret: give the key a small monthly spend limit in the Claude Console (a workspace of its own with a spend
+limit) so a misused key can't cost more than that. Pull requests that change the label prompt, schema, output reading,
+label checks or this folder get only the offline check, plus a reminder to run the live eval on the branch before
+merging and note the result in the pull request; nothing enforces that, and it measures nothing until the set has
+verified photos. The report goes to the job summary and the readings to an artifact.
 
 Once a run is good, make it the baseline: copy its results file to `evals/label-ocr/baseline.json` and commit it. Later
 runs fail if a headline value's accuracy, or the share of hallucinated values, gets worse by more than `--max-drop`
