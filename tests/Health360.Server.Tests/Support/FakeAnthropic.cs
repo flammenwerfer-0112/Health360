@@ -19,9 +19,9 @@ public sealed class FakeAnthropic
     /// <summary>A fresh handler each time: the HTTP client factory disposes the handlers it is given.</summary>
     public HttpMessageHandler CreateHandler() => new Handler(this);
 
-    public FakeAnthropic Reply(string text, string stopReason = "end_turn", string model = "claude-opus-5-5")
+    public FakeAnthropic Reply(string text, string stopReason = "end_turn", string model = "claude-opus-5-5", string? refusalCategory = null)
     {
-        Responses.Enqueue(Json(HttpStatusCode.OK, Message(text, stopReason, model)));
+        Responses.Enqueue(Json(HttpStatusCode.OK, Message(text, stopReason, model, refusalCategory)));
         return this;
     }
 
@@ -35,7 +35,7 @@ public sealed class FakeAnthropic
         return this;
     }
 
-    public static JsonObject Message(string text, string stopReason, string model) => new()
+    public static JsonObject Message(string text, string stopReason, string model, string? refusalCategory = null) => new()
     {
         ["id"] = "msg_test",
         ["type"] = "message",
@@ -47,7 +47,7 @@ public sealed class FakeAnthropic
         ["stop_reason"] = stopReason,
         ["stop_sequence"] = null,
         ["stop_details"] = stopReason == "refusal"
-            ? new JsonObject { ["type"] = "refusal", ["category"] = null, ["explanation"] = null }
+            ? new JsonObject { ["type"] = "refusal", ["category"] = refusalCategory, ["explanation"] = null }
             : null,
         ["usage"] = new JsonObject { ["input_tokens"] = 100, ["output_tokens"] = 20 },
     };

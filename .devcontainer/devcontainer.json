@@ -3,7 +3,7 @@
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu26.04",
   "features": {
     "ghcr.io/devcontainers/features/dotnet:2": {
-      "version": "10.0.404"
+      "version": "10.0.405"
     },
     "ghcr.io/devcontainers/features/docker-in-docker:2": {}
   },

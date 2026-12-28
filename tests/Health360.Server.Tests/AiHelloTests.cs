@@ -146,17 +146,19 @@ public sealed class AiHelloTests
         Assert.DoesNotContain(factory.Logs.Messages, m => m.Contains(Secret, StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task Logs_refusals()
+    [Theory]
+    [InlineData(null, "(null)")]
+    [InlineData("cyber", "cyber")]
+    public async Task Logs_refusals_with_their_category(string? category, string logged)
     {
         await using var factory = new ServerFactory();
-        factory.Anthropic.Reply("", "refusal");
+        factory.Anthropic.Reply("", "refusal", refusalCategory: category);
         using var client = factory.CreateClient(TestTokens.User(UserA));
 
         using var response = await client.PostAsJsonAsync("/ai/hello", new { weight = 80, weightUnit = "kg" }, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains(factory.Logs.Messages, m => m.StartsWith("Claude refused: model claude-opus-5-5, attempt 1", StringComparison.Ordinal));
+        Assert.Contains(factory.Logs.Messages, m => m.StartsWith($"Claude refused: model claude-opus-5-5, attempt 1, category {logged}, ", StringComparison.Ordinal));
     }
 
     [Fact]

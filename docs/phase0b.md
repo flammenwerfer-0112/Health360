@@ -29,7 +29,7 @@ Deferred on purpose, not missed:
 
 ## What the scaffold contains
 
-- `global.json` pins the .NET SDK exactly (the current LTS line, with `rollForward: disable`). Dependabot proposes each new patch of the same feature band as a pull request (`.github/dependabot.yml`); the `Dependabot SDK update` workflow then runs `tools/ci/sync-sdk-pin.sh` on that branch, which updates the dev container, refreshes the lock files and checks locked restore, pushes the result and starts CI. After changing the pin by hand, run the same script. A new feature band (10.0.4xx to 10.0.5xx) or a minor or major version is a manual upgrade, because the MAUI workload set has to be chosen for it. The MAUI workload set is pinned where it's installed (`dotnet workload install ... --version 10.0.403`), not with `workloadVersion` in `global.json`.
+- `global.json` pins the .NET SDK exactly (the current LTS line, with `rollForward: disable`). Dependabot proposes each new patch of the same feature band as a pull request (`.github/dependabot.yml`); the `Dependabot SDK update` workflow then runs `tools/ci/sync-sdk-pin.sh` on that branch, which updates the dev container, refreshes the lock files and checks locked restore, pushes the result and starts CI. After changing the pin by hand, run the same script. A new feature band (10.0.4xx to 10.0.5xx) or a minor or major version is a manual upgrade, because the MAUI workload set has to be chosen for it. The MAUI workload set is pinned where it's installed (`dotnet workload install ... --version 10.0.405.2`), not with `workloadVersion` in `global.json`.
 - `Directory.Build.props`: nullable, implicit usings, warnings as errors, `latest-recommended` analyzers and code style enforced in the build. `Directory.Build.targets`: NuGet lock files (`packages.lock.json`, locked restore in CI) and invariant globalization for every project except the MAUI app. The MAUI app has no lock file, because its restore graph differs between Linux and Windows, and it keeps culture data for locale defaults.
 - `Directory.Packages.props`: central package versions.
 - `src/Health360.Domain/BannedSymbols.txt`: the banned-API analyzer fails the build on file, network, console or environment access, and on reading the clock or ambient randomness (`DateTime.UtcNow`, `Guid.NewGuid`, `Random.Shared`, ...). Pass a `TimeProvider` or a random source in instead. `tests/Health360.Domain.Tests/PurityTests.cs` also fails if Domain gains a package or project reference.
@@ -205,7 +205,7 @@ Without Docker, `bash tools/db/test-local.sh` runs the migrations and pgTAP test
 The MAUI app needs a workload:
 
 ```sh
-dotnet workload install maui-android --version 10.0.403
+dotnet workload install maui-android --version 10.0.405.2
 # Installs the Android SDK platform and build tools the project needs (needs a JDK 17+):
 dotnet build src/Health360.Maui -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -p:AcceptAndroidSDKLicenses=True
 dotnet build src/Health360.Maui -f net10.0-android -p:AndroidSdkDirectory=$HOME/android-sdk
@@ -251,6 +251,7 @@ The app sends tokens to all three addresses, so each must be `https://`, or `htt
 ## Findings
 
 - `PowerSync.Common` 1.0.0 depends on `SQLitePCLRaw.bundle_e_sqlite3` 2.1.10, which has a high-severity advisory (GHSA-2m69-gcr7-jv3q). NuGet's audit warning fails the restore because warnings are errors. `Health360.LocalDb` references the bundle directly, now 3.0.5, which also lifts `SQLitePCLRaw.core` under `Microsoft.Data.Sqlite.Core` 9.0.1 (built against 2.x) to 3.x. The LocalDb and UI tests open a real PowerSync database on it, and the MAUI app has run on it in the Android emulator and on Windows ([Notes sync test](#notes-sync-test)). It has not yet run on a physical Android phone.
+- `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.16 brings in `Microsoft.Bcl.Cryptography` 10.0.2 (through `Microsoft.IdentityModel.Tokens` 8.19.2), which has a high-severity advisory (GHSA-jhxf-6qff-p2jg) and fails the restore in the same way. `Health360.Server` references the patched 10.0.16 directly. Drop the reference when JwtBearer brings in a patched version.
 - The SDK parses each queued write's data (`CrudEntry.OpData`) with Newtonsoft, which turns any text that looks like an ISO date-time into a `DateTime`: `created_at` (or a note that reads like a timestamp) loses its text and UTC offset. `Uploads` reads the op's JSON from `ps_crud` instead; `SendsTimestampsExactlyAsStored` guards it.
 - `PowerSync.Common` ships its native core for Linux, macOS and Windows desktop as content files, so a plain `net10.0` test project can open a real PowerSync database on the Linux CI runner.
 - PowerSync .NET 1.0.0 builds the sync URL as the credentials' endpoint plus `/sync/stream`, and `Uri.ToString()` ends a bare host with `/`, so `http://127.0.0.1:8080/` requested `//sync/stream`, which the service answers with 404. Sync then retried forever and never connected; unit tests with fakes couldn't see it. `SupabaseConnector.Endpoint` trims the trailing slash.

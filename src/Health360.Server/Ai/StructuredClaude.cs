@@ -137,7 +137,8 @@ public sealed partial class StructuredClaude(
             if (response.StopReason == BetaStopReason.Refusal)
             {
                 // The category says which classifier declined; it carries nothing from the request.
-                LogRefused(logger, model, attempt, response.StopDetails?.Category?.ToString(), usage.InputTokens, usage.OutputTokens);
+                var category = response.StopDetails?.TryPickRefusal(out var refusal) == true ? refusal.Category?.Raw() : null;
+                LogRefused(logger, model, attempt, category, usage.InputTokens, usage.OutputTokens);
                 return Fail<T>(ClaudeOutcome.Refused, model, usage);
             }
 
