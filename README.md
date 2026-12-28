@@ -10,16 +10,18 @@ An all-in-one app for planning and reaching health and fitness goals: nutrition 
 |---|---|
 | 1. Body and photos | Implemented: weight trend, measurements, vitals, the physiology profile with estimates, and progress photos (on-device metadata stripping, offline upload queue, comparison, ghost overlay, deletion) |
 | 2. Workouts and progression | Implemented in code: exercise import, locations, templates, programs and schedule, live logger with rest timer and plate calculator, PRs and e1RM, volume per muscle, progression, manual cardio with HR zones and energy estimates. Physical-device acceptance on Android and Windows is still open ([step2-verification.md](docs/step2-verification.md)) |
-| 3. Nutrition and label OCR | In progress: nutrition calculations, the nutrition schema, the USDA food import, the Open Food Facts import for barcode lookup, the Food tab (household foods, offline logging, quick add, daily totals), recipes, nutrition targets (formula or manual) and online search of the USDA catalogue. Barcode lookup has its USDA and Open Food Facts server endpoints and the on-device chain (household foods by barcode on the Food tab, then those endpoints through the app's API client), an online match fills the new-food form to be checked and saved as a household food, and the camera scanner reads the code on Android and Windows; label OCR and micronutrient targets are not built |
-| 4. Goals and cost planning | Not started |
+| 3. Nutrition and label OCR | In progress: nutrition calculations, the nutrition schema, the USDA food import, the Open Food Facts import for barcode lookup, the Food tab (household foods, offline logging, quick add, daily totals), recipes, saved meals, nutrition targets (formula or manual), the vitamin and mineral panel against the Dietary Reference Intakes, and online search of the USDA catalogue. Barcodes are scanned with the camera and looked up in the household's foods, then Open Food Facts, then USDA. Label OCR is built end to end (photo, consent, `POST /ai/label-ocr`, confirm screen) and has an eval harness. Still open: the first live Claude run and the 50+ photo eval set, the barcode and offline-day checks, and the in-viewfinder framing guide (written in PR #15 but not on `main`). Details: [PLAN.md, step 3](docs/PLAN.md#phase-1-mvp) |
+| 4. Goals and cost planning | Not started; the Today and Plan tabs are placeholders until then |
 | 5. Ship to the household | Not started |
 
 ## Documentation
 
 - [Implementation plan](docs/PLAN.md): architecture, data model, phased roadmap, risks, tests, running costs.
+- [Diagrams](docs/diagrams.md): UML class diagrams, system context, project dependencies, database, sync, and the main flows, as built.
 - [Feature catalogue](docs/FEATURES.md): what is planned, by module and phase.
 - [Calculations](docs/calculations.md): every implemented formula, with its primary source and golden values.
 - [Phase 0b](docs/phase0b.md): the foundation, local setup, configuration and integration-test prerequisites.
+- [Step 2 verification](docs/step2-verification.md): the device acceptance checks still to run for workouts and cardio.
 - [ADR 0002: .NET MAUI Blazor Hybrid and ASP.NET Core](docs/adr/0002-dotnet-maui-blazor.md): the current stack. Platforms: Android and Windows.
 - [ADR 0003: SVG charts](docs/adr/0003-svg-charts.md): shared Razor SVG charts.
 - [ADR 0004: Barcode scanner](docs/adr/0004-barcode-scanner.md): camera barcode scanning in the MAUI app.
@@ -39,16 +41,16 @@ The **.NET solution** (Phase 0b, [ADR 0002](docs/adr/0002-dotnet-maui-blazor.md)
 | `src/Health360.UI` | Razor Class Library with the app's screens, sign-in and session, and the profile and sync-state services |
 | `src/Health360.LocalDb` | The app's offline database: PowerSync schema, uploads and the `failed_uploads` quarantine |
 | `src/Health360.Maui` | MAUI Blazor Hybrid app for Android and Windows |
-| `src/Health360.Server` | ASP.NET Core API (replaces Edge Functions) |
+| `src/Health360.Server` | ASP.NET Core API: account, barcode lookup and AI endpoints, run as the signed-in user |
 | `tests/` | xUnit and bUnit tests for the .NET projects, including the two-client sync tests (`tests/Health360.Sync.Tests`) |
 | `supabase` | Migrations, RLS, pgTAP tests, Auth config |
 | `powersync` | Sync Streams and local PowerSync config |
 | `evals` | AI evals against the live Anthropic API, run by hand or by the `AI evals` workflow, never by the default tests: the label OCR eval set and its runner ([evals/label-ocr/README.md](evals/label-ocr/README.md)) |
-| `tools` | Schema drift check (`tools/drift`), reference-data importers (`tools/importers`: free-exercise-db, USDA FoodData Central, Open Food Facts), local DB test runner (`tools/db`), cloud environment setup (`tools/cloud`) |
+| `tools` | Schema drift check (`tools/drift`), reference-data importers (`tools/importers`: free-exercise-db, USDA FoodData Central, Open Food Facts), local DB test runner (`tools/db`), cloud environment setup (`tools/cloud`), Codespaces scripts for the local Supabase and PowerSync stack (`tools/codespaces`), the SDK-pin script Dependabot's workflow runs (`tools/ci`) |
 
 ## Quick start
 
-.NET (SDK version pinned in `global.json`; on a fresh Linux machine or cloud agent, `bash tools/cloud/setup.sh` installs it, plus Postgres and pgTAP for `tools/db/test-local.sh`). A dev container is in `.devcontainer/`.
+.NET (SDK version pinned in `global.json`; on a fresh Linux machine or cloud agent, `bash tools/cloud/setup.sh` installs it, plus Postgres and pgTAP for `tools/db/test-local.sh`). A dev container is in [`.devcontainer/`](.devcontainer/README.md).
 
 ```sh
 dotnet build Health360.Core.slnf

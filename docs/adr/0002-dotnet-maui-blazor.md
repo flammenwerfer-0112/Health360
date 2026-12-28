@@ -3,6 +3,7 @@
 - **Status:** Accepted. Supersedes [ADR 0001](0001-language-and-stack.md).
 - **Date:** 2026-10-30
 - **Amended:** 2026-10-30. The web app is dropped; the targets are Android and Windows only.
+- **Update:** 2026-12-28. The PowerSync .NET gate below passed on 2026-10-31 ([phase0b.md](../phase0b.md)), so the fallback wasn't needed. The app now uses `PowerSync.Common` 1.0.1 and .NET 11; versions in the text are those at the time of the decision.
 
 ## Context
 

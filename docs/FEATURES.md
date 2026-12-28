@@ -2,7 +2,7 @@
 
 What Health360 will do, module by module, and when each feature is planned. Architecture, data model, roadmap, costs and tests are in [PLAN.md](PLAN.md); the current stack decision is in [ADR 0002](adr/0002-dotnet-maui-blazor.md) (.NET MAUI Blazor Hybrid and ASP.NET Core, Android and Windows), which supersedes [ADR 0001](adr/0001-language-and-stack.md).
 
-This is a plan, not a status report: a listed feature is not necessarily built yet. What is implemented, step by step, is recorded in [PLAN.md §3](PLAN.md#3-phased-roadmap-each-phase-has-an-exit-criterion).
+This is a plan, not a status report: a listed feature is not necessarily built yet. What is implemented, step by step, is recorded in [PLAN.md §3](PLAN.md#3-phased-roadmap-each-phase-has-an-exit-criterion); as of 2026-12-28 that is steps 1 and 2 of Phase 1 and most of step 3. The goal wizard and cost planning haven't been started.
 
 Tags: **[MVP]** means Phase 1; **[P2]**, **[P3]** and **[P4]** are later phases. The ★ items were borrowed from competitor research.
 
