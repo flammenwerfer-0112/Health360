@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the migrations and pgTAP tests against a throwaway local Postgres, without Docker.
-# Needs the Postgres server binaries and pgTAP (Debian/Ubuntu: postgresql-16 postgresql-16-pgtap).
+# Needs the Postgres server binaries and pgTAP (Debian/Ubuntu: postgresql-17 postgresql-17-pgtap).
 # CI uses `supabase test db` instead; this is the fast loop for writing migrations.
 #   --dotnet  also runs the drift check and the server and importer database tests (needs the .NET SDK).
 set -euo pipefail

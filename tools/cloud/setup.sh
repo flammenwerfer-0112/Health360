@@ -8,11 +8,29 @@ set -euo pipefail
 
 cd "${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 
-# Postgres server + pgTAP for tools/db/test-local.sh.
-if ! command -v pg_prove >/dev/null || ! ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1; then
+# Postgres server + pgTAP for tools/db/test-local.sh, in the major version Supabase runs.
+PG_MAJOR="$(sed -n 's/^major_version *= *\([0-9]*\).*/\1/p' supabase/config.toml | head -1)"
+PG_FALLBACK=16 # in Ubuntu 24.04's own archive
+install_postgres() {
+  apt-get install -y -qq "postgresql-$1" "postgresql-$1-pgtap" libtap-parser-sourcehandler-pgtap-perl >/dev/null
+}
+if ! command -v pg_prove >/dev/null || [ ! -x "/usr/lib/postgresql/$PG_MAJOR/bin/initdb" ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq postgresql-16 postgresql-16-pgtap libtap-parser-sourcehandler-pgtap-perl >/dev/null
+  PGDG_LIST=/etc/apt/sources.list.d/pgdg.list
+  if ! apt-cache show "postgresql-$PG_MAJOR-pgtap" >/dev/null 2>&1; then
+    # Not in the distribution: use PostgreSQL's own archive, whose signing key ships in postgresql-common.
+    apt-get install -y -qq postgresql-common ca-certificates >/dev/null
+    echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc]" \
+      "https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" > "$PGDG_LIST"
+    apt-get update -qq || true # a failure shows up in the install below
+  fi
+  if ! install_postgres "$PG_MAJOR"; then
+    echo "WARNING: Postgres $PG_MAJOR is not installable (is apt.postgresql.org allowed?); using $PG_FALLBACK." >&2
+    rm -f "$PGDG_LIST"
+    apt-get update -qq
+    install_postgres "$PG_FALLBACK"
+  fi
 fi
 
 # .NET SDK pinned in global.json (MAUI workloads are not installed; Health360.Core.slnf builds without them).
