@@ -227,9 +227,11 @@ public sealed class CardioTests : AppTestContext
         var activity = cut.Find("#cardio-activity").GetAttribute("value")!;
 
         // Both taps arrive while a refresh is reading the zones, so both wait in the preview.
+        using var reads = await App.Database.HoldReadsAsync();
         var refreshing = ChangeAsync(cut, "#cardio-activity", activity);
         var first = SubmitAsync(cut);
         var second = SubmitAsync(cut);
+        reads.Dispose();
         await Task.WhenAll(refreshing, first, second);
 
         Assert.Single(await CardioLog.SessionsAsync(App.Database.Db, ProfileId, Today, Today));
@@ -251,14 +253,15 @@ public sealed class CardioTests : AppTestContext
             await TypeAsync(cut, $"input[aria-label='Zone {i} minutes']", i == 2 ? "30" : "0");
         }
 
-        // Switching sport starts a refresh that swaps the zone set and clears the entered watch times. Starting it and the
-        // save tap in one dispatcher turn makes the tap land before the refresh can resume, as a tap during a slow zone
-        // read does.
+        // Switching sport starts a refresh that swaps the zone set and clears the entered watch times. Holding the
+        // zone read open makes the tap land before the refresh can finish.
         using var log = new RenderLog(cut);
+        using var reads = await App.Database.HoldReadsAsync();
         await Renderer.Dispatcher.InvokeAsync(async () =>
         {
             var refreshing = cut.Find("#cardio-activity").ChangeAsync(new ChangeEventArgs { Value = bike });
             var save = cut.Find("form").SubmitAsync(EventArgs.Empty);
+            reads.Dispose();
             await Task.WhenAll(refreshing, save);
         });
 
@@ -282,11 +285,13 @@ public sealed class CardioTests : AppTestContext
         // Estimate is tapped with no watch times while a sport change reloads the zones, and the times are typed during
         // that wait; the refresh then swaps the zone set and clears them.
         using var log = new RenderLog(cut);
+        using var reads = await App.Database.HoldReadsAsync();
         await Renderer.Dispatcher.InvokeAsync(async () =>
         {
             var refreshing = cut.Find("#cardio-activity").ChangeAsync(new ChangeEventArgs { Value = bike });
             var estimate = cut.Find("#preview-cardio").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
             var typed = cut.Find("input[aria-label='Zone 2 minutes']").TriggerEventAsync("oninput", new ChangeEventArgs { Value = "30" });
+            reads.Dispose();
             await Task.WhenAll(refreshing, estimate, typed);
         });
 
