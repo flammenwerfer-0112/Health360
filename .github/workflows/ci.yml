@@ -43,16 +43,16 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # Workload set pinned here, not in global.json: a global.json workloadVersion makes every build,
       # even ones without workloads, fail unless that workload set is installed.
-      - run: dotnet workload install maui-android --version 10.0.405.2
+      - run: dotnet workload install maui-android --version 11.0.101.2
       - name: Android SDK components the project needs
-        run: dotnet build src/Health360.Maui -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
-      - run: dotnet build src/Health360.Maui -c Release -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:ContinuousIntegrationBuild=true
+        run: dotnet build src/Health360.Maui -t:InstallAndroidDependencies -f net11.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
+      - run: dotnet build src/Health360.Maui -c Release -f net11.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:ContinuousIntegrationBuild=true
 
   maui-windows:
     name: MAUI app (Windows build)
@@ -65,10 +65,10 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      # maui-android too: on Windows the project also targets net10.0-android, and restore evaluates
+      # maui-android too: on Windows the project also targets net11.0-android, and restore evaluates
       # every target framework even when the build passes -f.
-      - run: dotnet workload install maui-windows maui-android --version 10.0.405.2
-      - run: dotnet build src/Health360.Maui -c Release -f net10.0-windows10.0.19041.0 -p:ContinuousIntegrationBuild=true
+      - run: dotnet workload install maui-windows maui-android --version 11.0.101.2
+      - run: dotnet build src/Health360.Maui -c Release -f net11.0-windows10.0.19041.0 -p:ContinuousIntegrationBuild=true
 
   database:
     name: Database (pgTAP, lint, drift)

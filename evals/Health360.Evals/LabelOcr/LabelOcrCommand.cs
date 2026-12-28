@@ -39,8 +39,8 @@ public static class LabelOcrCommand
         }
         catch (ArgumentException e)
         {
-            await error.WriteLineAsync(e.Message).ConfigureAwait(false);
-            await error.WriteLineAsync(Usage).ConfigureAwait(false);
+            await error.WriteLineAsync(e.Message, cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(Usage, cancellationToken).ConfigureAwait(false);
             return 2;
         }
 
@@ -60,13 +60,13 @@ public static class LabelOcrCommand
         }
         catch (EvalSetException e)
         {
-            await error.WriteLineAsync(e.Message).ConfigureAwait(false);
+            await error.WriteLineAsync(e.Message, cancellationToken).ConfigureAwait(false);
             return 2;
         }
         catch (ArgumentException e)
         {
-            await error.WriteLineAsync(e.Message).ConfigureAwait(false);
-            await error.WriteLineAsync(Usage).ConfigureAwait(false);
+            await error.WriteLineAsync(e.Message, cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(Usage, cancellationToken).ConfigureAwait(false);
             return 2;
         }
     }
@@ -217,12 +217,12 @@ public static class LabelOcrCommand
         var anthropic = provider.GetRequiredService<IOptions<AnthropicOptions>>().Value;
         if (string.IsNullOrWhiteSpace(anthropic.ApiKey))
         {
-            await error.WriteLineAsync("Set ANTHROPIC_API_KEY (or Anthropic__ApiKey) to run against the live API.").ConfigureAwait(false);
+            await error.WriteLineAsync("Set ANTHROPIC_API_KEY (or Anthropic__ApiKey) to run against the live API.", cancellationToken).ConfigureAwait(false);
             return 2;
         }
 
         var reader = provider.GetRequiredService<LabelOcrReader>();
-        await output.WriteLineAsync($"Reading {cases.Count} photos with {anthropic.Model}, {concurrency} at a time.").ConfigureAwait(false);
+        await output.WriteLineAsync($"Reading {cases.Count} photos with {anthropic.Model}, {concurrency} at a time.", cancellationToken).ConfigureAwait(false);
         var results = await EvalRunner.RunAsync(
             cases,
             c => File.ReadAllBytes(Path.Combine(folder, c.Photo)),
@@ -238,7 +238,7 @@ public static class LabelOcrCommand
             folder, "results", $"{results.StartedAt.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{anthropic.Model}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
         await File.WriteAllTextAsync(outPath, System.Text.Json.JsonSerializer.Serialize(results, EvalSet.Json) + "\n", cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"Results: {outPath}").ConfigureAwait(false);
+        await output.WriteLineAsync($"Results: {outPath}", cancellationToken).ConfigureAwait(false);
         return Report(options, manifest, results, Path.ChangeExtension(outPath, ".md"), output, error);
     }
 

@@ -7,15 +7,13 @@
     MAUI app supplies the platform's SQLite factory and the signed-in session.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="PowerSync.Common" />
     <!-- Keeps SQLite on the 3.x line; PowerSync.Common 1.0.1 alone would bring in 2.1.12 and so an older SQLite. See docs/phase0b.md. -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 
   <ItemGroup>

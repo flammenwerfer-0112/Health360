@@ -563,7 +563,7 @@
             return value.ToString(CultureInfo.InvariantCulture);
         }
 
-        var text = ((decimal)value).ToString(CultureInfo.InvariantCulture);
+        var text = Decimals.FromDouble(value).ToString(CultureInfo.InvariantCulture);
         return value != 0 && decimal.Parse(text, CultureInfo.InvariantCulture) == 0 ? value.ToString(ExactDecimal, CultureInfo.InvariantCulture) : text;
     }
 

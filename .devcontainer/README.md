@@ -1,6 +1,6 @@
 # Health360 in GitHub Codespaces
 
-The Dev Container uses Ubuntu 26.04, .NET SDK 10.0.405, and Docker-in-Docker.
+The Dev Container uses Ubuntu 26.04, .NET SDK 11.0.101, and Docker-in-Docker.
 `postCreateCommand` installs Supabase CLI **2.122.0** (matching GitHub Actions CI) and restores the core solution.
 It does **not** start Supabase, PowerSync, or any other Docker services.
 
@@ -32,7 +32,7 @@ Check versions and run core tests:
 
 ```bash
 supabase --version  # 2.122.0
-dotnet --version    # 10.0.405
+dotnet --version    # 11.0.101
 dotnet test --solution Health360.Core.slnf
 ```
 

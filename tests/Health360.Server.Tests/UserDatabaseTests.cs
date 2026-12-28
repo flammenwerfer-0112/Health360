@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Health360.Contracts.Account;
 using Health360.Server.Tests.Support;
 using Npgsql;
