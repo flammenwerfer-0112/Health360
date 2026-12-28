@@ -1,5 +1,6 @@
 using Health360.LocalDb;
 using PowerSync.Common.Client;
+using PowerSync.Common.MDSQLite;
 
 namespace Health360.UI.Tests.Support;
 
@@ -19,13 +20,50 @@ public sealed class TestDatabase : IAsyncDisposable
 
     public PowerSyncDatabase Db { get; }
 
+    // PowerSync's default reader count, set explicitly so HoldReadsAsync can take every reader.
+    private const int Readers = 5;
+
+    /// <summary>
+    /// Takes every read connection, so any read started before the result is disposed waits. Local reads can finish
+    /// without ever yielding, so a test that needs something to happen during a read must hold it open.
+    /// </summary>
+    public async Task<IDisposable> HoldReadsAsync()
+    {
+        var hold = new ReadHold();
+        await Task.WhenAll(Enumerable.Range(0, Readers).Select(reader =>
+        {
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = Db.ReadLock<bool>(async _ =>
+            {
+                held.SetResult();
+                await hold.Released;
+                return true;
+            });
+            return held.Task;
+        }));
+        return hold;
+    }
+
+    private sealed class ReadHold : IDisposable
+    {
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Released => released.Task;
+
+        public void Dispose() => released.TrySetResult();
+    }
+
     public static async Task<TestDatabase> OpenAsync()
     {
         var directory = Path.Combine(Path.GetTempPath(), "health360-ui-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var db = new PowerSyncDatabase(new PowerSyncDatabaseOptions
         {
-            Database = new SQLOpenOptions { DbFilename = Path.Combine(directory, "test.db") },
+            Database = new MDSQLiteDBOpenFactory(new MDSQLiteOpenFactoryOptions
+            {
+                DbFilename = Path.Combine(directory, "test.db"),
+                SqliteOptions = new MDSQLiteOptions { ReadPoolSize = Readers },
+            }),
             Schema = AppSchema.Schema,
         });
         await db.Init();

@@ -2,6 +2,8 @@
 
 **Complete** (2026-10-31): every exit criterion in [PLAN.md §3](PLAN.md) is met, and Phase 1 has started. Work deferred to Phase 1 is listed under [Carried into Phase 1](#carried-into-phase-1).
 
+The setup, configuration and CI sections are kept current. The status table and test records describe the foundation as it was delivered; what has been built since is in [PLAN.md §3](PLAN.md#phase-1-mvp), and [diagrams.md](diagrams.md) shows the code as it is now.
+
 Status of the move to .NET MAUI Blazor Hybrid and ASP.NET Core ([ADR 0002](adr/0002-dotnet-maui-blazor.md)). The deliverables and exit criteria are in [PLAN.md §3](PLAN.md). The TypeScript prototype ([phase0.md](phase0.md)) stayed in place and in CI until the PowerSync .NET gate passed, and was removed on 2026-10-31. Where this page says a part "ports" prototype code, that code is in the git history before that date.
 
 ## Status
@@ -20,7 +22,7 @@ Status of the move to .NET MAUI Blazor Hybrid and ASP.NET Core ([ADR 0002](adr/0
 
 Deferred on purpose, not missed:
 
-- **Live Claude call.** `POST /ai/hello` is tested against recorded responses only. The first live run comes with `ai-label-ocr` (Phase 1, step 3) and needs an Anthropic API key in the server's secrets.
+- **Live Claude call.** `POST /ai/hello` is tested against recorded responses only. The first live run comes with `ai-label-ocr` (Phase 1, step 3). That endpoint is built and has an eval harness ([evals/label-ocr](../evals/label-ocr/README.md)), but it hasn't been run live yet: that needs an Anthropic API key and the eval photos.
 - **AI usage controls.** Per-profile daily quotas, `ai_generations` usage logging and prompt caching ([Claude calls](#claude-calls)).
 - **Real Auth server for the API's checks.** The `/auth/v1/user` lookup and the JWKS format are tested against a fake that follows Supabase's documented responses ([API authentication](#api-authentication)).
 - **Contracts in the drift check.** `tools/drift` compares `AppSchema` with Postgres, not the C# contracts ([Schema drift](#schema-drift)).
@@ -71,6 +73,11 @@ Configuration (environment variables use `__` for `:`, such as `Supabase__ApiKey
 | `Supabase:ApiKey` | The publishable (anon) key; Auth needs it as the `apikey` header |
 | `Supabase:JwtSecret` | Only for HS256 projects, such as a local stack whose `supabase status` lists a JWT secret |
 | `ConnectionStrings:Database` | Npgsql connection string for `health360_api` |
+| `Anthropic:*` | The AI endpoints; see [Claude calls](#claude-calls) |
+| `Usda:ApiKey` (or `FDC_API_KEY`) | FoodData Central key for the USDA barcode step. Optional: without it that step answers 503 |
+| `Usda:RequestsPerUserPerHour`, `Usda:MaxUpstreamRequestsPerHour`, `Usda:MaxPages` | USDA limits: 120 lookups per user, 900 requests per API process, 3 search pages |
+| `OpenFoodFacts:UserAgent` | Sent to Open Food Facts, which asks clients to identify the app; keep it free of personal details |
+| `OpenFoodFacts:RequestsPerUserPerHour`, `OpenFoodFacts:MaxUpstreamRequestsPerMinute` | Open Food Facts limits: 120 lookups per user, 80 requests per API process |
 
 The API refuses to start without `Supabase:Url`, `Supabase:ApiKey` or `ConnectionStrings:Database`.
 
@@ -105,7 +112,7 @@ Tests: `AiHelloTests` runs the real SDK against `FakeAnthropic`, an HTTP handler
 
 - **SDK:** `PowerSync.Common` 1.0.1, pinned in `Directory.Packages.props`. It includes the Android native library, which was in `PowerSync.Maui` up to 1.0.0; that package is retired, and the MAUI app opens the database with `MDSQLiteDBOpenFactory`. The README still calls the SDK beta, so the gate in PLAN.md §3 stands.
 - Rows are read by hand: 1.0.1 has no Dapper, so each row type implements `IFromRow<T>`. Two rules follow. A query must return every column its row type reads, because the SDK throws on a missing column (Dapper left the property alone). Read a column into a non-nullable property with `QueryRows` (`GetStringOr`, `GetLongOrZero`, `GetDoubleOrZero`), because the SDK's own getters throw on NULL and every column of a local view is nullable.
-- `AppSchema` mirrors `schema.ts` table for table: the same columns and types, `failed_uploads` local only, and the same `ServerColumnTypes`, `InsertOnlyTables` and `UploadableTables`.
+- `AppSchema` started as a port of `schema.ts` and now declares every synced table, with `ServerColumnTypes` (jsonb and boolean codecs), `InsertOnlyTables` and `UploadableTables`; `tools/drift` checks it against Postgres. Four tables are local only and never upload: `failed_uploads`, `photo_uploads`, `photo_deletions` and `workout_state`.
 - `Uploads.UploadPendingAsync` is `uploadPending`: each op reaches the server, is quarantined in `failed_uploads` (permanent errors: SQLSTATE 22/23/42, PGRST1xx/2xx), or aborts the upload so PowerSync retries it. Quarantine entries are keyed by the op's queue position, so a retried transaction replaces its entry instead of adding one, and an op that later succeeds clears it. An update that changes nothing sends nothing. `RetryFailedUploadAsync` and `DiscardFailedUploadAsync` are the Settings actions.
 - `PostgrestWriter` uploads through PostgREST with the user's access token and the publishable key, so RLS checks every write. PUT is an upsert (insert-only tables ignore duplicates); PATCH asks for the row back and quarantines an update that matched no row (`PGRST116`); DELETE checks whether a row RLS hid from the delete is still there (`42501`). An error without a code (a gateway page) and a missing session are retried, never quarantined.
 - Sync and uploads use the session's token only when it belongs to the database's owner (`ISupabaseSession` returns the user id with the token). If someone else has signed in, nothing syncs or uploads until `ConnectAsync` has rebound and cleared the database, so the previous user's queued writes are never sent as the new user. A 2xx reply that isn't JSON (a captive portal) is retried, not quarantined.
@@ -144,7 +151,7 @@ The screens and their services are in `src/Health360.UI` (no MAUI dependency, so
 - **Account binding** (`AuthService`): every session binds the local database to its user before any screen sees it. Restoring a saved session at launch binds and connects without going online. Only a sign-out the user asks for clears the device; it first counts pending and rejected writes and asks before deleting them, and if Auth can't be reached nothing is cleared. A refresh token Auth refuses ends the session but keeps the data for the same user's return (the next user to sign in gets a cleared database through `LocalDatabase`).
 - **Shell** (`Layout/MainLayout.razor`): loading, then sign-in, then "Setting up this device" until the profile row the server created at sign-up has synced, then onboarding until `onboarded_at` is set, then the tabs. Today, Food, Train, Body and Plan are a bottom bar on phones and a side rail in windows at least 840 px wide; Settings is in the top bar, next to the sync badge (online or offline, unsynced writes, rejected writes).
 - **Onboarding**: name, all 14 unit types (`UnitPrefsEditor`; defaults from the device locale by `UnitPrefs.DefaultFor`, and the protein ratio follows body weight while it is on its default), height in cm or feet and inches, birth date, sex for calculations and activity level. The time zone (IANA; Windows ids are converted) and currency come from the device (`DeviceLocale`). `Health360.Contracts/Profiles` holds `UnitPrefsJson` (the prototype's `unit_prefs` format, byte for byte), `OnboardingForm` with its validator (it also checks the table's constraints, such as the height pair and a three-letter uppercase currency, so a valid form is never quarantined) and `HeightEntry` (ports `height.ts`). The save goes to the local database and uploads when online.
-- **Settings**: unit preferences, the rejected writes with retry and discard, and sign-out.
+- **Settings**: unit preferences, the "About you" details used by estimates, permission for AI to read photos (allow or withdraw), the rejected writes with retry and discard, and sign-out.
 - **Endpoints**: set at build time as `Health360SupabaseUrl`, `Health360SupabaseApiKey` (the publishable key) and `Health360PowerSyncUrl`, as `-p:` properties or environment variables. They default to the local stack; the Android emulator reaches it at 10.0.2.2, and a network security config allows plain HTTP only to 10.0.2.2, 127.0.0.1 and localhost. Without a key the sign-in screen says the build isn't connected.
 
 Deviations from the prototype: sign-out ends only this device's session (`scope=local`; supabase-js signs out every device by default), the sign-out confirmation is shown in the page rather than a system dialog, and the currency check is the table's (`^[A-Z]{3}$`) rather than zod's length-only one.
@@ -180,7 +187,7 @@ SYNC_E2E=1 SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_ANON_KEY=<ANON_KEY> SUPA
   POWERSYNC_URL=http://127.0.0.1:8080 dotnet test --project tests/Health360.Sync.Tests
 ```
 
-The keys are the ones `supabase status -o env` prints. These tests used the `notes` table until 2026-11-02. **Run locally** (2026-10-31, Linux, `supabase start` with CLI 2.122.0 and PowerSync 1.27.2): 8 of 8 passed, three runs in a row, about 26 s each. With the `notes` stream loosened to every row (`SELECT * FROM notes`), the leak test and the account-switch test failed, as they should.
+The keys are the ones `supabase status -o env` prints. These tests used the `notes` table until 2026-11-02. **Run locally** (2026-10-31, Linux, `supabase start` with CLI 2.122.0 and PowerSync 1.27.2): 8 of 8 passed, three runs in a row, about 26 s each. The suite has since grown to 16 tests with the photo and delete tests, run by CI's sync job. With the `notes` stream loosened to every row (`SELECT * FROM notes`), the leak test and the account-switch test failed, as they should.
 
 ## Running it
 
@@ -242,10 +249,15 @@ The app sends tokens to all three addresses, so each must be `https://`, or `htt
 | Job | Runner | What it runs |
 |---|---|---|
 | `.NET build, format, tests` | Linux | locked restore, `dotnet format --verify-no-changes`, Release build, `dotnet test` on `Health360.Core.slnf` |
-| `Database (pgTAP, lint, drift)` | Linux | also `tools/drift` (`AppSchema` against the migrations) and the API's database tests (`Category=Database`) against `supabase db start` |
-| `Two-client sync (Supabase + PowerSync)` | Linux | `tests/Health360.Sync.Tests` (`SYNC_E2E=1`) against `supabase start` and the local PowerSync |
+| `Database (pgTAP, lint, drift)` | Linux | against `supabase db start`: pgTAP, `supabase db lint`, `tools/drift` (`AppSchema` against the migrations), and the API's and importers' database tests (`Category=Database`) |
+| `Two-client sync (Supabase + PowerSync)` | Linux | `tests/Health360.Sync.Tests` (`SYNC_E2E=1`; leak, offline, delete and photo tests) against `supabase start` and the local PowerSync |
 | `MAUI app (Android build)` | Linux | `maui-android` workload, Android SDK components, Release build |
-| `MAUI app (Windows build)` | Windows | `maui-windows` workload, Release build |
+| `MAUI app (Windows build)` | Windows | `maui-windows` and `maui-android` workloads, Release build |
+
+These run on every pull request and every push to `main`. Two more workflows run separately:
+
+- `AI evals` (`evals.yml`): checks the label OCR eval set offline on pull requests that touch the label prompt, schema or checks. The live, scored run is started by hand, because it costs money ([evals/label-ocr/README.md](../evals/label-ocr/README.md)).
+- `Dependabot SDK update` (`dependabot-sdk.yml`): refreshes the lock files and dev container on Dependabot's SDK pull requests ([What the scaffold contains](#what-the-scaffold-contains)).
 
 `dotnet format` can't load the MAUI project's workspace, so formatting in `Health360.Maui` is only checked by the build's code-style analyzers (`EnforceCodeStyleInBuild`).
 

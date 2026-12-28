@@ -11,6 +11,7 @@ Before changing a feature, read its implementation and tests, then the relevant 
 - [README.md](README.md): project map and quick start.
 - [docs/FEATURES.md](docs/FEATURES.md): feature catalogue; listed features are not proof of implementation.
 - [docs/PLAN.md](docs/PLAN.md): architecture, data rules and roadmap; planned work is not proof of implementation.
+- [docs/diagrams.md](docs/diagrams.md): class, database, sync and sequence diagrams of the code as built; update the affected diagram when a change alters what it shows.
 - [docs/phase0b.md](docs/phase0b.md): foundation, local setup, configuration and integration-test prerequisites.
 - [ADR 0002](docs/adr/0002-dotnet-maui-blazor.md): current platform and stack decision; supersedes ADR 0001.
 - [ADR 0003](docs/adr/0003-svg-charts.md): shared Razor SVG charts.
