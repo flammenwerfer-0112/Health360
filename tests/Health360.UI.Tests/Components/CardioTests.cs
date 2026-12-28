@@ -91,7 +91,7 @@ public sealed class CardioTests : AppTestContext
         var saved = Assert.Single(await CardioLog.SessionsAsync(App.Database.Db, ProfileId, Today, Today));
         Assert.Equal((150.0, 185.0, 3.0, "mi"),
             (saved.Estimate!.Entry.AverageHr, saved.Estimate.Entry.MaxHr, saved.Estimate.Entry.Distance, saved.Estimate.Entry.DistanceUnit));
-        Assert.True(await App.Database.Db.Get<long>("SELECT count(*) FROM ps_crud", []) > 0);
+        Assert.True(await App.Database.Db.Get("SELECT count(*) AS n FROM ps_crud", [], row => row.GetLong("n")) > 0);
         Assert.Null(await WorkoutLog.ActiveSessionAsync(App.Database.Db, ProfileId));
     }
 

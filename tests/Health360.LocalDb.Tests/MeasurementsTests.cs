@@ -60,6 +60,22 @@ public class MeasurementsTests
         Assert.Equal(("2026-10-01", "2026-10-01T17:00:00.000Z"), (row.LocalDate, row.MeasuredAt));
     }
 
+    // The local tables are views with nullable columns, and the SDK's plain getters throw on NULL.
+    [Fact]
+    public async Task ARowWithMissingValuesIsReadWithDefaultsAndDoesNotFailTheList()
+    {
+        await using var t = await TestDatabase.OpenAsync();
+        var complete = Assert.Single(await Measurements.AddAsync(t.Db, Profile, [Entry(Weight, 80, "kg")], Clock));
+        await t.Db.Execute("INSERT INTO measurements (id, profile_id) VALUES ('bare', ?)", [Profile]);
+
+        var rows = await Measurements.ListAsync(t.Db, Profile);
+
+        Assert.Equal(80, rows.Single(r => r.Id == complete).Value);
+        var bare = rows.Single(r => r.Id == "bare");
+        Assert.Equal(("", 0d, "", null, null), (bare.MetricCode, bare.Value, bare.LocalDate, bare.GroupId, bare.Method));
+        Assert.Null(bare.ToMetricValue());
+    }
+
     [Fact]
     public async Task ValuesEnteredTogetherShareAGroupThatUploadsFirst()
     {
@@ -68,7 +84,7 @@ public class MeasurementsTests
         var ids = await Measurements.AddAsync(t.Db, Profile, [Entry(Systolic, 118, "mmHg"), Entry(Diastolic, 76, "mmHg")], Clock);
 
         var rows = await Measurements.ListAsync(t.Db, Profile);
-        Assert.Equal(2, rows.Length);
+        Assert.Equal(2, rows.Count);
         var group = Assert.Single(rows.Select(r => r.GroupId).Distinct());
         Assert.NotNull(group);
         var writer = new FakeWriter();
@@ -138,7 +154,7 @@ public class MeasurementsTests
         await Measurements.DeleteAsync(t.Db, Profile, ids[1]);
 
         Assert.Equal(["weight"], (await Measurements.ListAsync(t.Db, Profile)).Select(r => r.MetricCode));
-        Assert.Equal(0, await t.Db.Get<long>("SELECT count(*) FROM measurement_groups", []));
+        Assert.Equal(0, await t.Db.Get("SELECT count(*) AS n FROM measurement_groups", [], row => row.GetLong("n")));
     }
 
     [Fact]

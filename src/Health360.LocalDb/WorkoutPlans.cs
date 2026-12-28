@@ -7,17 +7,24 @@ using PowerSync.Common.DB;
 namespace Health360.LocalDb;
 
 /// <summary>One <c>workout_templates</c> row, with how many exercises it has.</summary>
-public sealed class TemplateRow
+public sealed class TemplateRow : IFromRow<TemplateRow>
 {
     public string Id { get; set; } = "";
 
     public string Name { get; set; } = "";
 
     public long ExerciseCount { get; set; }
+
+    public static TemplateRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        Name = row.GetStringOr("Name", ""),
+        ExerciseCount = row.GetLongOrZero("ExerciseCount"),
+    };
 }
 
 /// <summary>One exercise of a template, with the exercise's name and tracking type.</summary>
-public sealed class TemplateExerciseRow
+public sealed class TemplateExerciseRow : IFromRow<TemplateExerciseRow>
 {
     public string Id { get; set; } = "";
 
@@ -37,13 +44,25 @@ public sealed class TemplateExerciseRow
     /// <summary>JSON text; see <see cref="ProgressionRule"/>.</summary>
     public string? Progression { get; set; }
 
+    public static TemplateExerciseRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        ExerciseId = row.GetStringOr("ExerciseId", ""),
+        ExerciseName = row.GetStringOr("ExerciseName", ""),
+        TrackingType = row.GetStringOr("TrackingType", ""),
+        Position = row.GetLongOrZero("Position"),
+        SetScheme = row.GetStringOrNull("SetScheme"),
+        RestSeconds = row.GetLongOrNull("RestSeconds"),
+        Progression = row.GetStringOrNull("Progression"),
+    };
+
     public SetScheme? Scheme => Contracts.Training.SetScheme.Parse(SetScheme);
 
     public ProgressionRule? Rule => ProgressionRule.Parse(Progression);
 }
 
 /// <summary>One <c>programs</c> row.</summary>
-public sealed class ProgramRow
+public sealed class ProgramRow : IFromRow<ProgramRow>
 {
     public string Id { get; set; } = "";
 
@@ -54,6 +73,15 @@ public sealed class ProgramRow
     public string StartsOn { get; set; } = "";
 
     public string? EndsOn { get; set; }
+
+    public static ProgramRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        Name = row.GetStringOr("Name", ""),
+        LocationId = row.GetStringOrNull("LocationId"),
+        StartsOn = row.GetStringOr("StartsOn", ""),
+        EndsOn = row.GetStringOrNull("EndsOn"),
+    };
 }
 
 /// <summary>
@@ -75,7 +103,7 @@ public sealed record PlannedWorkout(
 public static partial class WorkoutPlans
 {
     /// <summary>The profile's templates, by name.</summary>
-    public static async Task<TemplateRow[]> TemplatesAsync(IPowerSyncDatabase db, string profileId)
+    public static async Task<List<TemplateRow>> TemplatesAsync(IPowerSyncDatabase db, string profileId)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<TemplateRow>(
@@ -98,7 +126,7 @@ public static partial class WorkoutPlans
     /// A template's exercises in order, with each one's scheme, rest and progression rule. An exercise that hasn't
     /// synced yet is left out.
     /// </summary>
-    public static async Task<TemplateExerciseRow[]> TemplateExercisesAsync(IPowerSyncDatabase db, string profileId, string templateId)
+    public static async Task<List<TemplateExerciseRow>> TemplateExercisesAsync(IPowerSyncDatabase db, string profileId, string templateId)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<TemplateExerciseRow>(TemplateExercisesSql, [templateId, profileId]).ConfigureAwait(false);
@@ -329,7 +357,7 @@ public static partial class WorkoutPlans
     }
 
     /// <summary>The profile's programs, newest start first.</summary>
-    public static async Task<ProgramRow[]> ProgramsAsync(IPowerSyncDatabase db, string profileId)
+    public static async Task<List<ProgramRow>> ProgramsAsync(IPowerSyncDatabase db, string profileId)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<ProgramRow>(
@@ -476,17 +504,27 @@ public static partial class WorkoutPlans
     internal static bool TryDay(string? text, out DateOnly date) =>
         DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
 
-    internal sealed class IdOnly
+    internal sealed class IdOnly : IFromRow<IdOnly>
     {
         public string Id { get; set; } = "";
+
+        public static IdOnly FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+        };
     }
 
-    internal sealed class NameOnly
+    internal sealed class NameOnly : IFromRow<NameOnly>
     {
         public string Name { get; set; } = "";
+
+        public static NameOnly FromRow(IQueryRow row) => new()
+        {
+            Name = row.GetStringOr("Name", ""),
+        };
     }
 
-    internal sealed class StoredTemplateExercise
+    internal sealed class StoredTemplateExercise : IFromRow<StoredTemplateExercise>
     {
         public string Id { get; set; } = "";
 
@@ -501,18 +539,36 @@ public static partial class WorkoutPlans
         public string? Progression { get; set; }
 
         public long OnDevice { get; set; }
+
+        public static StoredTemplateExercise FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            ExerciseId = row.GetStringOr("ExerciseId", ""),
+            Position = row.GetLongOrZero("Position"),
+            SetScheme = row.GetStringOrNull("SetScheme"),
+            RestSeconds = row.GetLongOrNull("RestSeconds"),
+            Progression = row.GetStringOrNull("Progression"),
+            OnDevice = row.GetLongOrZero("OnDevice"),
+        };
     }
 
-    internal sealed class SessionOn
+    internal sealed class SessionOn : IFromRow<SessionOn>
     {
         public string Id { get; set; } = "";
 
         public string TemplateId { get; set; } = "";
 
         public string LocalDate { get; set; } = "";
+
+        public static SessionOn FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            TemplateId = row.GetStringOr("TemplateId", ""),
+            LocalDate = row.GetStringOr("LocalDate", ""),
+        };
     }
 
-    internal sealed class ScheduleRow
+    internal sealed class ScheduleRow : IFromRow<ScheduleRow>
     {
         public string Id { get; set; } = "";
 
@@ -531,5 +587,18 @@ public static partial class WorkoutPlans
         public string? StartsOn { get; set; }
 
         public string? EndsOn { get; set; }
+
+        public static ScheduleRow FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            ProgramId = row.GetStringOrNull("ProgramId"),
+            TemplateId = row.GetStringOr("TemplateId", ""),
+            TemplateName = row.GetStringOr("TemplateName", ""),
+            Weekday = row.GetLongOrNull("Weekday"),
+            ScheduledOn = row.GetStringOrNull("ScheduledOn"),
+            SessionId = row.GetStringOrNull("SessionId"),
+            StartsOn = row.GetStringOrNull("StartsOn"),
+            EndsOn = row.GetStringOrNull("EndsOn"),
+        };
     }
 }

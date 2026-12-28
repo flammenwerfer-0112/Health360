@@ -22,18 +22,18 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
 
     public UnitPrefs UnitPrefs => profiles.UnitPrefs;
 
-    public IAsyncEnumerable<FoodLogEntryRow[]> WatchDay(DateOnly date, CancellationToken cancellationToken) =>
+    public IAsyncEnumerable<List<FoodLogEntryRow>> WatchDay(DateOnly date, CancellationToken cancellationToken) =>
         FoodLog.WatchDay(db, RequireProfile(), date, cancellationToken);
 
     /// <summary>The profile's entries from <paramref name="from"/> to <paramref name="to"/>, both included, now and after every change.</summary>
-    public IAsyncEnumerable<FoodLogEntryRow[]> WatchRange(DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
+    public IAsyncEnumerable<List<FoodLogEntryRow>> WatchRange(DateOnly from, DateOnly to, CancellationToken cancellationToken) =>
         FoodLog.WatchRange(db, RequireProfile(), from, to, cancellationToken);
 
     /// <summary>Fires now and whenever the households or their foods change (<see cref="FoodLibrary.WatchChoices"/>).</summary>
-    public IAsyncEnumerable<WorkoutLog.ChangeStamp[]> WatchChoices(CancellationToken cancellationToken) =>
+    public IAsyncEnumerable<List<WorkoutLog.ChangeStamp>> WatchChoices(CancellationToken cancellationToken) =>
         FoodLibrary.WatchChoices(db, RequireProfile(), cancellationToken);
 
-    public Task<FoodRow[]> SearchAsync(string? query, string? householdId = null) => FoodLibrary.SearchAsync(db, query, 20, householdId);
+    public Task<List<FoodRow>> SearchAsync(string? query, string? householdId = null) => FoodLibrary.SearchAsync(db, query, 20, householdId);
 
     /// <summary>The USDA catalogue, searched online; the result says when it couldn't be (offline, signed out).</summary>
     public Task<CatalogueSearchResult> SearchCatalogueAsync(string query, CancellationToken cancellationToken = default) =>
@@ -47,7 +47,7 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
     public Task<BarcodeLookupResult> LookUpBarcodeAsync(string code, CancellationToken cancellationToken = default) =>
         barcodes.LookUpAsync(code, cancellationToken);
 
-    public Task<FoodRow[]> RecentAsync() => FoodLibrary.RecentAsync(db, RequireProfile(), 8);
+    public Task<List<FoodRow>> RecentAsync() => FoodLibrary.RecentAsync(db, RequireProfile(), 8);
 
     public Task<FoodRow?> FoodAsync(string id) => FoodLibrary.GetAsync(db, id);
 
@@ -58,7 +58,7 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
     public Task<string> QuickAddAsync(string meal, DateOnly date, string? name, double? energy, double? protein, double? carbohydrate, double? fat) =>
         FoodLog.QuickAddAsync(db, RequireProfile(), meal, date, name, energy, protein, carbohydrate, fat, clock);
 
-    public Task<RecipeRow[]> SearchRecipesAsync(string? query) => Recipes.SearchAsync(db, query, 20);
+    public Task<List<RecipeRow>> SearchRecipesAsync(string? query) => Recipes.SearchAsync(db, query, 20);
 
     /// <summary>Every household recipe with its ingredients, for the recipe list.</summary>
     public Task<IReadOnlyList<RecipeDetail>> AllRecipesAsync() => Recipes.ListAsync(db);
@@ -91,7 +91,7 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
     public Task DeleteSavedMealAsync(string savedMealId) => SavedMeals.DeleteAsync(db, RequireProfile(), savedMealId);
 
     /// <summary>The profile's targets row (empty when none is saved), now and after every change.</summary>
-    public IAsyncEnumerable<NutritionTargetRow[]> WatchTargets(CancellationToken cancellationToken) =>
+    public IAsyncEnumerable<List<NutritionTargetRow>> WatchTargets(CancellationToken cancellationToken) =>
         NutritionTargetStore.Watch(db, RequireProfile(), cancellationToken);
 
     public Task<NutritionTargetRow?> TargetsAsync() => NutritionTargetStore.GetAsync(db, RequireProfile());
@@ -101,7 +101,7 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
 
     public Task<string> AddFoodAsync(string householdId, FoodInput input) => FoodLibrary.AddAsync(db, householdId, input, clock);
 
-    public Task<WorkoutService.HouseholdChoice[]> HouseholdsAsync() => db.GetAll<WorkoutService.HouseholdChoice>(
+    public Task<List<WorkoutService.HouseholdChoice>> HouseholdsAsync() => db.GetAll<WorkoutService.HouseholdChoice>(
         "SELECT h.id AS Id, h.name AS Name FROM households h JOIN household_members m ON m.household_id = h.id " +
         "WHERE m.profile_id = ? ORDER BY h.name", [RequireProfile()]);
 

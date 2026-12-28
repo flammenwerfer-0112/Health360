@@ -6,6 +6,7 @@ using Health360.Contracts.Nutrition;
 using Health360.Domain.Nutrition;
 using Health360.Domain.Units;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
@@ -14,7 +15,7 @@ public sealed record LoggableFood(
     string Id, string Name, string? Brand, string Source, FoodBasis Basis, NutrientAmounts Per100, IReadOnlyList<FoodPortion> Portions);
 
 /// <summary>One <c>foods</c> row (a household's food, synced on the household stream).</summary>
-public sealed class FoodRow
+public sealed class FoodRow : IFromRow<FoodRow>
 {
     public string Id { get; set; } = "";
 
@@ -44,6 +45,23 @@ public sealed class FoodRow
 
     /// <summary>JSON text: <c>[{"name", "amount"}]</c>.</summary>
     public string? Portions { get; set; }
+
+    public static FoodRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        HouseholdId = row.GetStringOrNull("HouseholdId"),
+        Source = row.GetStringOr("Source", ""),
+        Name = row.GetStringOr("Name", ""),
+        Brand = row.GetStringOrNull("Brand"),
+        Barcode = row.GetStringOrNull("Barcode"),
+        Basis = row.GetStringOr("Basis", ""),
+        Energy100 = row.GetDoubleOrNull("Energy100"),
+        Protein100 = row.GetDoubleOrNull("Protein100"),
+        Carbohydrate100 = row.GetDoubleOrNull("Carbohydrate100"),
+        Fat100 = row.GetDoubleOrNull("Fat100"),
+        Nutrients100 = row.GetStringOrNull("Nutrients100"),
+        Portions = row.GetStringOrNull("Portions"),
+    };
 
     /// <summary>
     /// The food as the log uses it, or null when a synced row can't be read (an unknown basis), so one bad row can't
@@ -77,7 +95,7 @@ public sealed class FoodRow
 }
 
 /// <summary>One <c>food_log_entries</c> row as the Food tab shows it.</summary>
-public sealed class FoodLogEntryRow
+public sealed class FoodLogEntryRow : IFromRow<FoodLogEntryRow>
 {
     public string Id { get; set; } = "";
 
@@ -116,6 +134,28 @@ public sealed class FoodLogEntryRow
     public string? IncompleteNutrients { get; set; }
 
     public long IsEstimate { get; set; }
+
+    public static FoodLogEntryRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        LoggedAt = row.GetStringOr("LoggedAt", ""),
+        LocalDate = row.GetStringOr("LocalDate", ""),
+        Meal = row.GetStringOr("Meal", ""),
+        EntryMethod = row.GetStringOr("EntryMethod", ""),
+        FoodId = row.GetStringOrNull("FoodId"),
+        Name = row.GetStringOr("Name", ""),
+        Brand = row.GetStringOrNull("Brand"),
+        Quantity = row.GetDoubleOrNull("Quantity"),
+        QuantityUnit = row.GetStringOrNull("QuantityUnit"),
+        PortionName = row.GetStringOrNull("PortionName"),
+        Energy = row.GetDoubleOrNull("Energy"),
+        Protein = row.GetDoubleOrNull("Protein"),
+        Carbohydrate = row.GetDoubleOrNull("Carbohydrate"),
+        Fat = row.GetDoubleOrNull("Fat"),
+        Nutrients = row.GetStringOrNull("Nutrients"),
+        IncompleteNutrients = row.GetStringOrNull("IncompleteNutrients"),
+        IsEstimate = row.GetLongOrZero("IsEstimate"),
+    };
 
     /// <summary>Everything the entry records, macronutrients included; unknown nutrients are absent.</summary>
     public NutrientAmounts Amounts()
@@ -156,7 +196,7 @@ public static class FoodLibrary
     /// The household foods whose name or brand contains <paramref name="query"/>, by name; all of them when it is empty.
     /// With <paramref name="householdId"/>, only that household's, filtered before the limit.
     /// </summary>
-    public static Task<FoodRow[]> SearchAsync(IPowerSyncDatabase db, string? query, int limit, string? householdId = null)
+    public static Task<List<FoodRow>> SearchAsync(IPowerSyncDatabase db, string? query, int limit, string? householdId = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         // Every word must appear in the name or the brand, as the catalogue search matches (search_catalogue_foods),
@@ -165,7 +205,7 @@ public static class FoodLibrary
         if (text.Length > MaxQueryLength)
         {
             // Longer than any food name, so nothing can match every word; refused rather than searched by a prefix.
-            return Task.FromResult(Array.Empty<FoodRow>());
+            return Task.FromResult(new List<FoodRow>());
         }
 
         var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -191,12 +231,12 @@ public static class FoodLibrary
     /// 14-digit form (<see cref="Gtin.Normalize"/>), so a UPC-A on the package finds the food saved under its EAN-13
     /// and the other way round. With <paramref name="householdId"/>, only that household's.
     /// </summary>
-    public static Task<FoodRow[]> FindByBarcodeAsync(IPowerSyncDatabase db, string? code, int limit, string? householdId = null)
+    public static Task<List<FoodRow>> FindByBarcodeAsync(IPowerSyncDatabase db, string? code, int limit, string? householdId = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         if (Gtin.Normalize(code) is not { } gtin)
         {
-            return Task.FromResult(Array.Empty<FoodRow>());
+            return Task.FromResult(new List<FoodRow>());
         }
 
         // A stored barcode is 8 to 14 digits (the foods check); zero-padded on the left it is the 14-digit form.
@@ -210,7 +250,7 @@ public static class FoodLibrary
     public const int MaxQueryLength = 200;
 
     /// <summary>The foods this profile logged most recently that are still on this device, newest first.</summary>
-    public static Task<FoodRow[]> RecentAsync(IPowerSyncDatabase db, string profileId, int limit)
+    public static Task<List<FoodRow>> RecentAsync(IPowerSyncDatabase db, string profileId, int limit)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.GetAll<FoodRow>(
@@ -224,7 +264,7 @@ public static class FoodLibrary
     /// Fires now and after every change to what the Food tab offers: the profile's households and saved meals, the household foods and recipes,
     /// whether written here or synced from another device. The caller reloads its choices.
     /// </summary>
-    public static IAsyncEnumerable<WorkoutLog.ChangeStamp[]> WatchChoices(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<WorkoutLog.ChangeStamp>> WatchChoices(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<WorkoutLog.ChangeStamp>(
@@ -349,14 +389,14 @@ public static class FoodLog
         "FROM food_log_entries WHERE profile_id = ? AND local_date = ? ORDER BY " + WorkoutLog.Instant("logged_at") + ", id";
 
     /// <summary>The profile's entries for one day, in the order they were logged, now and after every change.</summary>
-    public static IAsyncEnumerable<FoodLogEntryRow[]> WatchDay(PowerSyncDatabase db, string profileId, DateOnly date, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<FoodLogEntryRow>> WatchDay(PowerSyncDatabase db, string profileId, DateOnly date, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<FoodLogEntryRow>(DaySql, [profileId, Day(date)],
             new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
-    public static Task<FoodLogEntryRow[]> DayAsync(IPowerSyncDatabase db, string profileId, DateOnly date)
+    public static Task<List<FoodLogEntryRow>> DayAsync(IPowerSyncDatabase db, string profileId, DateOnly date)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.GetAll<FoodLogEntryRow>(DaySql, [profileId, Day(date)]);
@@ -371,7 +411,7 @@ public static class FoodLog
     /// the order they were logged, now and after every change. <c>local_date</c> is <c>yyyy-MM-dd</c>, so text order is
     /// date order.
     /// </summary>
-    public static IAsyncEnumerable<FoodLogEntryRow[]> WatchRange(
+    public static IAsyncEnumerable<List<FoodLogEntryRow>> WatchRange(
         PowerSyncDatabase db, string profileId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -379,7 +419,7 @@ public static class FoodLog
             new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
-    public static Task<FoodLogEntryRow[]> RangeAsync(IPowerSyncDatabase db, string profileId, DateOnly from, DateOnly to)
+    public static Task<List<FoodLogEntryRow>> RangeAsync(IPowerSyncDatabase db, string profileId, DateOnly from, DateOnly to)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.GetAll<FoodLogEntryRow>(RangeSql, [profileId, Day(from), Day(to)]);
@@ -446,7 +486,7 @@ public static class FoodLog
         await db.WriteTransaction(async tx =>
         {
             var row = await tx.GetOptional<FoodRow>(
-                "SELECT id AS Id, household_id AS HouseholdId, source AS Source, name AS Name, brand AS Brand, basis AS Basis, " +
+                "SELECT id AS Id, household_id AS HouseholdId, source AS Source, name AS Name, brand AS Brand, barcode AS Barcode, basis AS Basis, " +
                 "energy_100 AS Energy100, protein_100 AS Protein100, carbohydrate_100 AS Carbohydrate100, fat_100 AS Fat100, " +
                 "nutrients_100 AS Nutrients100, portions AS Portions FROM foods WHERE id = ? AND household_id IS NOT NULL", [foodId]).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("That food is no longer on this device.");

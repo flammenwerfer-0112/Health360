@@ -1,6 +1,7 @@
 using Health360.Domain.Nutrition;
 using Health360.Domain.Units;
 using Health360.LocalDb.Tests.Support;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb.Tests;
 
@@ -120,8 +121,13 @@ public class NutritionTargetStoreTests
         Assert.Equal(TargetSettings.Default, (await NutritionTargetStore.GetAsync(t.Db, Other))!.ToSettings());
     }
 
-    private sealed class Stamp
+    private sealed class Stamp : IFromRow<Stamp>
     {
         public string CreatedAt { get; set; } = "";
+
+        public static Stamp FromRow(IQueryRow row) => new()
+        {
+            CreatedAt = row.GetStringOr("CreatedAt", ""),
+        };
     }
 }

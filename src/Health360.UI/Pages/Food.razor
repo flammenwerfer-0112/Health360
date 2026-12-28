@@ -47,7 +47,7 @@
             {
                 <p class="muted" role="status">Loading your food log</p>
             }
-            else if (entries.Length == 0)
+            else if (entries.Count == 0)
             {
                 <p class="muted">Nothing logged on this day yet.</p>
             }
@@ -151,7 +151,7 @@
                     </div>
                 </div>
             </form>
-            @if (barcodeResults.Length > 0)
+            @if (barcodeResults.Count > 0)
             {
                 <p class="muted small">Your foods with this barcode</p>
                 <ul class="measurement-list" id="barcode-results">
@@ -178,11 +178,11 @@
                 @* The attribution Open Food Facts' licence asks for wherever its data is shown (ODbL 1.0, §4.3). *@
                 <p class="muted small" id="off-attribution">Product data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>.</p>
             }
-            @if (Labels.IsAvailable && !choicesFailed && households.Length > 0)
+            @if (Labels.IsAvailable && !choicesFailed && households.Count > 0)
             {
                 <LabelScan Fill="FillFromLabel" Disabled="busy" />
             }
-            @if (results.Length > 0)
+            @if (results.Count > 0)
             {
                 <p class="muted small">@(string.IsNullOrWhiteSpace(query) ? "Recently logged" : "Matching foods")</p>
                 <ul class="measurement-list" id="food-results">
@@ -196,7 +196,7 @@
                     }
                 </ul>
             }
-            @if (recipeResults.Length > 0)
+            @if (recipeResults.Count > 0)
             {
                 <p class="muted small">@(string.IsNullOrWhiteSpace(query) ? "Your recipes" : "Matching recipes")</p>
                 <ul class="measurement-list" id="recipe-results">
@@ -264,7 +264,7 @@
             {
                 <p class="muted small" id="catalogue-note">@catalogueNote</p>
             }
-            @if (results.Length == 0 && recipeResults.Length == 0 && savedMealResults.Count == 0 && CatalogueShown.Count == 0 && catalogueSearched && !string.IsNullOrWhiteSpace(query))
+            @if (results.Count == 0 && recipeResults.Count == 0 && savedMealResults.Count == 0 && CatalogueShown.Count == 0 && catalogueSearched && !string.IsNullOrWhiteSpace(query))
             {
                 <p class="muted">Nothing matches. Add it below, or use quick add.</p>
             }
@@ -344,7 +344,7 @@
             {
                 <p class="muted">Your household's foods couldn't be read on this device.</p>
             }
-            else if (households.Length == 0)
+            else if (households.Count == 0)
             {
                 <p class="muted">Foods are shared with your household. Your household hasn't synced to this device yet.</p>
             }
@@ -356,7 +356,7 @@
                     {
                         <p class="error small" id="new-food-check">The label checks flagged the highlighted values: compare them with the label before saving.</p>
                     }
-                    @if (households.Length > 1)
+                    @if (households.Count > 1)
                     {
                         <div class="field"><label for="new-food-household">Household</label><select id="new-food-household" @bind="householdId">
                             @foreach (var household in households) { <option value="@household.Id">@household.Name</option> }
@@ -407,18 +407,18 @@
     // Bumped whenever the screen starts following another profile (or none). Work that started earlier checks it after
     // each await, so nothing it reads or saves lands on the next profile's screen.
     private int generation, runGeneration;
-    private FoodLogEntryRow[] entries = [];
+    private List<FoodLogEntryRow> entries = [];
     private NutrientTotal total = NutrientTotal.Empty;
 
     /// <summary>Nothing logged is 0 of everything, for the targets; null while the day is loading or unreadable.</summary>
     private static readonly NutrientTotal Nothing =
         new(NutrientAmounts.Create([.. Nutrient.Macros.Select(n => (n, 0.0))]), System.Collections.Frozen.FrozenSet<string>.Empty);
 
-    private NutrientTotal? DayTotal => !loaded || readFailed ? null : entries.Length == 0 ? Nothing : total;
+    private NutrientTotal? DayTotal => !loaded || readFailed ? null : entries.Count == 0 ? Nothing : total;
     private string meal = "breakfast", query = "", amount = "", unit = "";
-    private FoodRow[] results = [];
+    private List<FoodRow> results = [];
     private LoggableFood? chosen;
-    private RecipeRow[] recipeResults = [];
+    private List<RecipeRow> recipeResults = [];
     private RecipeDetail? chosenRecipe;
     private IReadOnlyList<SavedMeal> savedMealResults = [];
 
@@ -431,10 +431,10 @@
     private string savedMealName = "";
     private string recipeAmount = "1", recipeUnit = "serving";
     private string quickName = "", quickEnergy = "", quickProtein = "", quickCarbohydrate = "", quickFat = "";
-    private WorkoutService.HouseholdChoice[] households = [];
+    private List<WorkoutService.HouseholdChoice> households = [];
 
     // The catalogue's answer for the current query, and a line about it when it couldn't be searched.
-    private FoodRow[] catalogueResults = [];
+    private List<FoodRow> catalogueResults = [];
     private string? catalogueNote;
     private bool catalogueSearched;
 
@@ -453,7 +453,7 @@
     private string householdId = "", foodName = "", foodBrand = "", foodBarcode = "", foodPer = "100", foodBasis = "g", foodPortion = "";
     private string barcode = "", chosenBy = FoodLog.SearchEntry;
     private string? barcodeNote;
-    private FoodRow[] barcodeResults = [];
+    private List<FoodRow> barcodeResults = [];
     private string foodEnergy = "", foodProtein = "", foodCarbohydrate = "", foodFat = "";
 
     // What an online barcode match or a label reading filled into the new-food form, unrounded. A field still showing the text it was

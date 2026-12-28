@@ -1,10 +1,11 @@
 using Health360.Contracts.Profiles;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
 /// <summary>The columns of a profile the app's shell and onboarding read.</summary>
-public sealed class ProfileRow
+public sealed class ProfileRow : IFromRow<ProfileRow>
 {
     public string Id { get; set; } = "";
 
@@ -39,6 +40,22 @@ public sealed class ProfileRow
 
     /// <summary>The PA-R code (0–7) from the activity questionnaire, or null when it hasn't been answered.</summary>
     public long? ActivityRating { get; set; }
+
+    public static ProfileRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        DisplayName = row.GetStringOrNull("DisplayName"),
+        UnitPrefs = row.GetStringOrNull("UnitPrefs"),
+        OnboardedAt = row.GetStringOrNull("OnboardedAt"),
+        Height = row.GetDoubleOrNull("Height"),
+        HeightUnit = row.GetStringOrNull("HeightUnit"),
+        HeightCm = row.GetDoubleOrNull("HeightCm"),
+        BirthDate = row.GetStringOrNull("BirthDate"),
+        SexForCalcs = row.GetStringOrNull("SexForCalcs"),
+        ActivityLevel = row.GetStringOrNull("ActivityLevel"),
+        TakesHrLoweringMedication = row.GetLongOrZero("TakesHrLoweringMedication"),
+        ActivityRating = row.GetLongOrNull("ActivityRating"),
+    };
 }
 
 /// <summary>
@@ -54,8 +71,8 @@ public static class Profiles
         "activity_rating AS ActivityRating " +
         "FROM profiles WHERE user_id = ?";
 
-    /// <summary>The user's profile now and after every change (an empty array until it has synced).</summary>
-    public static IAsyncEnumerable<ProfileRow[]> WatchMine(PowerSyncDatabase db, string userId, CancellationToken cancellationToken)
+    /// <summary>The user's profile now and after every change (an empty list until it has synced).</summary>
+    public static IAsyncEnumerable<List<ProfileRow>> WatchMine(PowerSyncDatabase db, string userId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<ProfileRow>(MineSql, [userId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
@@ -200,14 +217,19 @@ public static class Profiles
         }
     }
 
-    internal sealed class IdRow
+    internal sealed class IdRow : IFromRow<IdRow>
     {
         public string Id { get; set; } = "";
+
+        public static IdRow FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+        };
     }
 }
 
 /// <summary>A write the server rejected, as Settings lists it. The row data stays in the table, out of the UI.</summary>
-public sealed class FailedUpload
+public sealed class FailedUpload : IFromRow<FailedUpload>
 {
     public string Id { get; set; } = "";
 
@@ -223,6 +245,17 @@ public sealed class FailedUpload
     public string? ErrorMessage { get; set; }
 
     public string? FailedAt { get; set; }
+
+    public static FailedUpload FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        TableName = row.GetStringOr("TableName", ""),
+        RowId = row.GetStringOr("RowId", ""),
+        Op = row.GetStringOr("Op", ""),
+        ErrorCode = row.GetStringOrNull("ErrorCode"),
+        ErrorMessage = row.GetStringOrNull("ErrorMessage"),
+        FailedAt = row.GetStringOrNull("FailedAt"),
+    };
 }
 
 public static class FailedUploads
@@ -232,13 +265,13 @@ public static class FailedUploads
         $"failed_at AS FailedAt FROM {AppSchema.FailedUploads} ORDER BY failed_at DESC";
 
     /// <summary>The quarantine, newest first, now and after every change.</summary>
-    public static IAsyncEnumerable<FailedUpload[]> Watch(PowerSyncDatabase db, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<FailedUpload>> Watch(PowerSyncDatabase db, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<FailedUpload>(ListSql, [], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
-    public static async Task<FailedUpload[]> ListAsync(IPowerSyncDatabase db)
+    public static async Task<List<FailedUpload>> ListAsync(IPowerSyncDatabase db)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<FailedUpload>(ListSql, []).ConfigureAwait(false);

@@ -7,11 +7,12 @@ using Health360.Contracts.Body;
 using Health360.Domain.Ids;
 using Health360.Domain.Physiology;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
 /// <summary><c>metric_definitions</c> as stored locally (G, synced on the reference stream).</summary>
-public sealed class MetricDefinitionRow
+public sealed class MetricDefinitionRow : IFromRow<MetricDefinitionRow>
 {
     public string Code { get; set; } = "";
 
@@ -25,6 +26,16 @@ public sealed class MetricDefinitionRow
     public double? ValidMin { get; set; }
 
     public double? ValidMax { get; set; }
+
+    public static MetricDefinitionRow FromRow(IQueryRow row) => new()
+    {
+        Code = row.GetStringOr("Code", ""),
+        Category = row.GetStringOr("Category", ""),
+        Units = row.GetStringOrNull("Units"),
+        CanonicalUnit = row.GetStringOr("CanonicalUnit", ""),
+        ValidMin = row.GetDoubleOrNull("ValidMin"),
+        ValidMax = row.GetDoubleOrNull("ValidMax"),
+    };
 
     /// <summary>The definition, or null when the stored units aren't a JSON array of codes.</summary>
     public MetricDefinition? ToDefinition()
@@ -53,13 +64,13 @@ public static class MetricDefinitions
         "valid_min AS ValidMin, valid_max AS ValidMax FROM metric_definitions ORDER BY code";
 
     /// <summary>Every metric, now and after every change (empty until the reference stream has synced).</summary>
-    public static IAsyncEnumerable<MetricDefinitionRow[]> Watch(PowerSyncDatabase db, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<MetricDefinitionRow>> Watch(PowerSyncDatabase db, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<MetricDefinitionRow>(ListSql, [], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
-    public static async Task<MetricDefinitionRow[]> ListAsync(IPowerSyncDatabase db)
+    public static async Task<List<MetricDefinitionRow>> ListAsync(IPowerSyncDatabase db)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<MetricDefinitionRow>(ListSql, []).ConfigureAwait(false);
@@ -67,7 +78,7 @@ public static class MetricDefinitions
 }
 
 /// <summary>One <c>measurements</c> row as the body and physiology screens read it.</summary>
-public sealed class MeasurementRow
+public sealed class MeasurementRow : IFromRow<MeasurementRow>
 {
     public string Id { get; set; } = "";
 
@@ -90,6 +101,20 @@ public sealed class MeasurementRow
     public string Source { get; set; } = "";
 
     public string? Method { get; set; }
+
+    public static MeasurementRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        MetricCode = row.GetStringOr("MetricCode", ""),
+        Value = row.GetDoubleOrZero("Value"),
+        Unit = row.GetStringOr("Unit", ""),
+        ValueCanonical = row.GetDoubleOrZero("ValueCanonical"),
+        MeasuredAt = row.GetStringOr("MeasuredAt", ""),
+        LocalDate = row.GetStringOr("LocalDate", ""),
+        GroupId = row.GetStringOrNull("GroupId"),
+        Source = row.GetStringOr("Source", ""),
+        Method = row.GetStringOrNull("Method"),
+    };
 
     /// <summary>
     /// The row as the resolver takes it, or null when a synced row can't be read (an unknown source, a malformed
@@ -116,13 +141,13 @@ public static class Measurements
         "FROM measurements WHERE profile_id = ? ORDER BY measured_at DESC, id DESC";
 
     /// <summary>The profile's measurements, newest first, now and after every change.</summary>
-    public static IAsyncEnumerable<MeasurementRow[]> Watch(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<MeasurementRow>> Watch(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<MeasurementRow>(MineSql, [profileId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
-    public static async Task<MeasurementRow[]> ListAsync(IPowerSyncDatabase db, string profileId)
+    public static async Task<List<MeasurementRow>> ListAsync(IPowerSyncDatabase db, string profileId)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.GetAll<MeasurementRow>(MineSql, [profileId]).ConfigureAwait(false);
@@ -244,8 +269,13 @@ public static class Measurements
 
     private static string NewId(TimeProvider clock) => UuidV7.Create(clock, RandomNumberGenerator.Fill).ToString();
 
-    internal sealed class GroupOf
+    internal sealed class GroupOf : IFromRow<GroupOf>
     {
         public string? GroupId { get; set; }
+
+        public static GroupOf FromRow(IQueryRow row) => new()
+        {
+            GroupId = row.GetStringOrNull("GroupId"),
+        };
     }
 }

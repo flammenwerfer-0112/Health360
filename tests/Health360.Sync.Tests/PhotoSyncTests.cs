@@ -158,7 +158,7 @@ public sealed class PhotoSyncTests(SyncFixture fx) : IClassFixture<SyncFixture>,
 
         // The other device drops the row, and the photo can't be loaded there any more.
         await Wait.ForAsync(
-            () => A2.Db.GetAll<Device.Row>("SELECT id AS Id FROM progress_photos WHERE id = ?", [id]), rows => rows.Length == 0);
+            () => A2.Db.GetAll<Device.Row>("SELECT id AS Id FROM progress_photos WHERE id = ?", [id]), rows => rows.Count == 0);
         A2.Library.Forget(id);
         Assert.Equal(PhotoImageStatus.NotUploaded, (await A2.Library.PhotoAsync(Alex, id, Ct)).Status);
         Assert.Equal(PhotoImageStatus.NotUploaded, (await A2.Library.ThumbnailAsync(Alex, id, Ct)).Status);

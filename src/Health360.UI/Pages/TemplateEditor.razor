@@ -160,7 +160,7 @@
                 <label for="exercise-search" class="label">Search exercises</label>
                 <input id="exercise-search" value="@query" @oninput="SearchAsync" autocomplete="off" />
             </div>
-            @if (results.Length > 0)
+            @if (results.Count > 0)
             {
                 <ul class="measurement-list" aria-label="Matching exercises">
                     @foreach (var result in results)
@@ -196,7 +196,7 @@
     private string name = "";
     private List<Row> rows = [];
     private string? query;
-    private ExerciseRow[] results = [];
+    private List<ExerciseRow> results = [];
     private string? loadedFor;
 
     /// <summary>The template's rows as loaded: saving refuses if the template gained a row since (on another device).</summary>
@@ -292,7 +292,7 @@
                 loadedIds = [.. exercises.Select(e => e.Id)];
 
                 // The count includes rows whose exercise hasn't synced; the list leaves them out, so saving would drop them.
-                incomplete = template is not null && template.ExerciseCount > exercises.Length;
+                incomplete = template is not null && template.ExerciseCount > exercises.Count;
             }
 
             loaded = true;

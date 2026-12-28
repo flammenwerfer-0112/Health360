@@ -24,7 +24,7 @@
     {
         <p class="muted" role="status">Loading</p>
     }
-    else if (rows.Length == 0)
+    else if (rows.Count == 0)
     {
         <p class="muted" id="micro-empty">@(period == Week ? "Nothing logged in these seven days yet." : "Nothing logged on this day yet.")</p>
     }
@@ -105,20 +105,20 @@
 
     /// <summary>The day's entries, or null while the day is loading or when it couldn't be read.</summary>
     [Parameter]
-    public FoodLogEntryRow[]? DayEntries { get; set; }
+    public List<FoodLogEntryRow>? DayEntries { get; set; }
 
     /// <summary>Whether the day couldn't be read.</summary>
     [Parameter]
     public bool DayFailed { get; set; }
 
     private string period = Day;
-    private FoodLogEntryRow[]? weekRows;
+    private List<FoodLogEntryRow>? weekRows;
     private bool weekFailed;
     private (DateOnly Date, string? Profile)? watching;
     private CancellationTokenSource? watch;
     private int generation;
 
-    private FoodLogEntryRow[]? Rows => period == Week ? weekRows : DayEntries;
+    private List<FoodLogEntryRow>? Rows => period == Week ? weekRows : DayEntries;
 
     private bool Failed => period == Week ? weekFailed : DayFailed;
 

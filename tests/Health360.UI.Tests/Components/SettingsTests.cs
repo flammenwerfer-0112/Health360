@@ -4,6 +4,7 @@ using Health360.Domain.Units;
 using Health360.UI.Auth;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using PowerSync.Common.DB;
 
 namespace Health360.UI.Tests.Components;
 
@@ -232,7 +233,7 @@ public sealed class SettingsTests : AppTestContext
         Assert.Equal("Settings", cut.Find("h1").TextContent);
     }
 
-    public sealed class Details
+    public sealed class Details : IFromRow<Details>
     {
         public string? BirthDate { get; set; }
 
@@ -245,11 +246,26 @@ public sealed class SettingsTests : AppTestContext
         public double? HeightCm { get; set; }
 
         public string? ActivityLevel { get; set; }
+
+        public static Details FromRow(IQueryRow row) => new()
+        {
+            BirthDate = row.GetStringOrNull("BirthDate"),
+            SexForCalcs = row.GetStringOrNull("SexForCalcs"),
+            Height = row.GetDoubleOrNull("Height"),
+            HeightUnit = row.GetStringOrNull("HeightUnit"),
+            HeightCm = row.GetDoubleOrNull("HeightCm"),
+            ActivityLevel = row.GetStringOrNull("ActivityLevel"),
+        };
     }
 
-    public sealed class Saved
+    public sealed class Saved : IFromRow<Saved>
     {
         public string? UnitPrefs { get; set; }
+
+        public static Saved FromRow(IQueryRow row) => new()
+        {
+            UnitPrefs = row.GetStringOrNull("UnitPrefs"),
+        };
     }
 
     [Fact]
@@ -266,6 +282,6 @@ public sealed class SettingsTests : AppTestContext
         await ClickAsync(cut, "#photo-ai-toggle");
         cut.WaitForAssertion(() => Assert.Contains("Not allowed", cut.Find("#photo-ai-state").TextContent, StringComparison.Ordinal), Wait);
         Assert.Equal(0, (await Health360.LocalDb.Consents.LatestAsync(App.Database.Db, ProfileId, Health360.LocalDb.Consents.PhotoAi))!.Granted);
-        Assert.Equal(2, (await App.Database.Db.GetAll<Health360.LocalDb.ConsentRow>("SELECT id AS Id FROM consents WHERE kind = 'photo_ai'")).Length);
+        Assert.Equal(2, (await App.Database.Db.GetAll("SELECT id FROM consents WHERE kind = 'photo_ai'")).Count);
     }
 }

@@ -190,7 +190,7 @@ public sealed class RecipesTests
         Assert.Equal(("g", 149.54), (entries[1].QuantityUnit, Math.Round(entries[1].Energy!.Value, 9)));
         Assert.Equal(["fiber"], FoodLog.Total(entries).Incomplete);
         Assert.Null(await Recipes.GetAsync(t.Db, id));
-        Assert.Equal(0, await t.Db.Get<long>("SELECT count(*) FROM recipe_ingredients", []));
+        Assert.Equal(0, await t.Db.Get("SELECT count(*) AS n FROM recipe_ingredients", [], row => row.GetLong("n")));
 
         var writer = new FakeWriter();
         await Uploads.UploadPendingAsync(t.Db, writer, clock, cancellationToken: Ct);
@@ -252,7 +252,7 @@ public sealed class RecipesTests
             await Recipes.CreateAsync(t.Db, Household, Porridge(p) with { Name = $"Porridge {i:00}" }, clock);
         }
 
-        Assert.Equal(22, (await Recipes.SearchAsync(t.Db, null, -1)).Length);
+        Assert.Equal(22, (await Recipes.SearchAsync(t.Db, null, -1)).Count);
         var listed = await Recipes.ListAsync(t.Db);
         Assert.Equal(22, listed.Count);
         Assert.Equal("Porridge 00", listed[0].Recipe.Name);

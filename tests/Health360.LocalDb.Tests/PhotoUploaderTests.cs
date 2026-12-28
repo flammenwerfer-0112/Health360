@@ -3,6 +3,7 @@ using System.Text;
 using Health360.Domain.Photos;
 using Health360.LocalDb.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb.Tests;
 
@@ -362,7 +363,7 @@ public sealed class PhotoUploaderTests
         Assert.Equal((0L, PhotoUploadState.Uploaded), (row.RowRejected, row.State));
     }
 
-    private static ProgressPhotoRow Single(ProgressPhotoRow[] rows) => Assert.Single(rows);
+    private static ProgressPhotoRow Single(List<ProgressPhotoRow> rows) => Assert.Single(rows);
 
     [Fact]
     public async Task ListsEachPhotoWithTheStateOfItsFiles()
@@ -963,12 +964,17 @@ public sealed class PhotoUploaderTests
         return (new SupabasePhotoStorage(http, session, new MemoryOwnerStore { Owner = owner }, "anon-key"), server);
     }
 
-    private sealed class CountRow
+    private sealed class CountRow : IFromRow<CountRow>
     {
         public long N { get; set; }
+
+        public static CountRow FromRow(IQueryRow row) => new()
+        {
+            N = row.GetLongOrZero("N"),
+        };
     }
 
-    private sealed class PhotoRow
+    private sealed class PhotoRow : IFromRow<PhotoRow>
     {
         public string ProfileId { get; set; } = "";
 
@@ -981,6 +987,16 @@ public sealed class PhotoUploaderTests
         public string StoragePath { get; set; } = "";
 
         public string ThumbPath { get; set; } = "";
+
+        public static PhotoRow FromRow(IQueryRow row) => new()
+        {
+            ProfileId = row.GetStringOr("ProfileId", ""),
+            Pose = row.GetStringOr("Pose", ""),
+            TakenAt = row.GetStringOr("TakenAt", ""),
+            LocalDate = row.GetStringOr("LocalDate", ""),
+            StoragePath = row.GetStringOr("StoragePath", ""),
+            ThumbPath = row.GetStringOr("ThumbPath", ""),
+        };
     }
 
     private sealed class FakeStorageServer : HttpMessageHandler

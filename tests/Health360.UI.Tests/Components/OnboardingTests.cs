@@ -5,6 +5,7 @@ using Health360.Domain.Units;
 using Health360.UI.Data;
 using Health360.UI.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
+using PowerSync.Common.DB;
 
 namespace Health360.UI.Tests.Components;
 
@@ -113,7 +114,7 @@ public sealed class OnboardingTests : AppTestContext
         await SubmitAsync(cut);
 
         Assert.Equal(message, cut.Find("[role=alert]").TextContent);
-        Assert.Null((await App.Database.Db.Get<SavedProfile>("SELECT onboarded_at AS OnboardedAt FROM profiles WHERE id = ?", [ProfileId])).OnboardedAt);
+        Assert.Null(await App.Database.Db.Get("SELECT onboarded_at FROM profiles WHERE id = ?", [ProfileId], row => row.GetStringOrNull("onboarded_at")));
     }
 
     [Fact]
@@ -138,7 +139,7 @@ public sealed class OnboardingTests : AppTestContext
         Assert.True(Checked(Chip(cut, "onboarding-unit-labValues", "US conventional")));
     }
 
-    public sealed class SavedProfile
+    public sealed class SavedProfile : IFromRow<SavedProfile>
     {
         public string? DisplayName { get; set; }
 
@@ -161,5 +162,20 @@ public sealed class OnboardingTests : AppTestContext
         public string? UnitPrefs { get; set; }
 
         public string? OnboardedAt { get; set; }
+
+        public static SavedProfile FromRow(IQueryRow row) => new()
+        {
+            DisplayName = row.GetStringOrNull("DisplayName"),
+            BirthDate = row.GetStringOrNull("BirthDate"),
+            Sex = row.GetStringOrNull("Sex"),
+            Height = row.GetDoubleOrNull("Height"),
+            HeightUnit = row.GetStringOrNull("HeightUnit"),
+            HeightCm = row.GetDoubleOrNull("HeightCm"),
+            Timezone = row.GetStringOrNull("Timezone"),
+            Currency = row.GetStringOrNull("Currency"),
+            Activity = row.GetStringOrNull("Activity"),
+            UnitPrefs = row.GetStringOrNull("UnitPrefs"),
+            OnboardedAt = row.GetStringOrNull("OnboardedAt"),
+        };
     }
 }

@@ -10,9 +10,8 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
   </ItemGroup>
   <ItemGroup Label="Local database">
-    <!-- PowerSync .NET is gated in Phase 0b (PLAN.md §4); keep Common and Maui on the same version. -->
-    <PackageVersion Include="PowerSync.Common" Version="1.0.0" />
-    <PackageVersion Include="PowerSync.Maui" Version="1.0.0" />
+    <!-- PowerSync .NET is gated in Phase 0b (PLAN.md §4). -->
+    <PackageVersion Include="PowerSync.Common" Version="1.0.1" />
     <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />

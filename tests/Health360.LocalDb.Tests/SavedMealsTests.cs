@@ -102,7 +102,7 @@ public sealed class SavedMealsTests
         Assert.All(writer.Writes, w => Assert.Equal("DELETE", w.Op));
         Assert.Empty(await SavedMeals.SearchAsync(t.Db, Profile, null, 20));
         // Entries already logged stay.
-        Assert.Equal(2, (await FoodLog.DayAsync(t.Db, Profile, Day)).Length);
+        Assert.Equal(2, (await FoodLog.DayAsync(t.Db, Profile, Day)).Count);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class SavedMealsTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => SavedMeals.LogAsync(t.Db, Profile, "part", "lunch", Day, clock));
         var listed = await SavedMeals.SearchAsync(t.Db, Profile, null, 20);
         Assert.Equal([("Breakfast", true), ("Half synced", false), ("Synced first", false)], listed.Select(m => (m.Meal.Name, m.Complete)));
-        Assert.Equal(2, (await FoodLog.DayAsync(t.Db, Profile, Day)).Length);
+        Assert.Equal(2, (await FoodLog.DayAsync(t.Db, Profile, Day)).Count);
     }
 
     [Fact]

@@ -183,7 +183,7 @@
                 <label for="exercise-search" class="label">Search exercises</label>
                 <input id="exercise-search" value="@query" @oninput="SearchAsync" autocomplete="off" />
             </div>
-            @if (results.Length > 0)
+            @if (results.Count > 0)
             {
                 <ul class="measurement-list" aria-label="Matching exercises">
                     @foreach (var result in results.Where(r => r.Id != SwappedExerciseId))
@@ -238,7 +238,7 @@
     private string? error;
     private string? status;
     private string? query;
-    private ExerciseRow[] results = [];
+    private List<ExerciseRow> results = [];
 
     protected override void OnInitialized() => Profiles.Changed += ProfileChanged;
 

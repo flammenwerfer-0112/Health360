@@ -4,16 +4,24 @@ using Health360.Contracts.Training;
 using Health360.Domain.Physiology;
 using Health360.Domain.Training;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
-public sealed class CardioSessionRow
+public sealed class CardioSessionRow : IFromRow<CardioSessionRow>
 {
     public string Id { get; set; } = "";
 
     public string LocalDate { get; set; } = "";
 
     public string? EnergyEstimate { get; set; }
+
+    public static CardioSessionRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        LocalDate = row.GetStringOr("LocalDate", ""),
+        EnergyEstimate = row.GetStringOrNull("EnergyEstimate"),
+    };
 
     public CardioEstimate? Estimate => CardioJson.Parse(EnergyEstimate);
 }
@@ -22,7 +30,7 @@ public sealed class CardioSessionRow
 public static class CardioLog
 {
     /// <summary>HR zone sets for this profile, now and after local or synced changes.</summary>
-    public static IAsyncEnumerable<StoredZones[]> WatchZones(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<StoredZones>> WatchZones(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<StoredZones>(
@@ -38,7 +46,7 @@ public static class CardioLog
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(profile);
         var rows = await db.GetAll<StoredZones>(
-            "SELECT id AS Id, basis AS Basis, boundaries_canonical AS Boundaries FROM zone_sets " +
+            "SELECT id AS Id, basis AS Basis, boundaries_canonical AS Boundaries, sport AS Sport, effective_from AS EffectiveFrom FROM zone_sets " +
             "WHERE profile_id = ? AND metric = 'hr' AND (sport = ? OR sport = 'all') AND effective_from <= ? " +
             "ORDER BY CASE WHEN sport = ? THEN 0 ELSE 1 END, effective_from DESC, id DESC",
             [profileId, SportCode(sport), date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), SportCode(sport)]).ConfigureAwait(false);
@@ -106,7 +114,7 @@ public static class CardioLog
     }
 
     /// <summary>All snapshots in a date range, for weekly totals without recomputing from today's profile.</summary>
-    public static Task<CardioSessionRow[]> SessionsAsync(IPowerSyncDatabase db, string profileId, DateOnly from, DateOnly to)
+    public static Task<List<CardioSessionRow>> SessionsAsync(IPowerSyncDatabase db, string profileId, DateOnly from, DateOnly to)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.GetAll<CardioSessionRow>(
@@ -119,7 +127,7 @@ public static class CardioLog
 
     private static string SportCode(ZoneSport sport) => sport.ToString().ToLowerInvariant();
 
-    public sealed class StoredZones
+    public sealed class StoredZones : IFromRow<StoredZones>
     {
         public string Id { get; set; } = "";
 
@@ -130,5 +138,14 @@ public static class CardioLog
         public string Sport { get; set; } = "";
 
         public string EffectiveFrom { get; set; } = "";
+
+        public static StoredZones FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            Basis = row.GetStringOr("Basis", ""),
+            Boundaries = row.GetStringOr("Boundaries", ""),
+            Sport = row.GetStringOr("Sport", ""),
+            EffectiveFrom = row.GetStringOr("EffectiveFrom", ""),
+        };
     }
 }

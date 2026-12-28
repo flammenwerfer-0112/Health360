@@ -78,7 +78,7 @@ public sealed class RecipeTests : AppTestContext
         var saved = (await Recipes.GetAsync(App.Database.Db, Assert.Single(await Recipes.SearchAsync(App.Database.Db, "", 10)).Id))!;
         Assert.Equal(["Oats", "Banana", "Peanut butter"], saved.Ingredients.Select(i => i.FoodName));
         Assert.Equal(598.16, saved.Nutrition()!.Total.Amounts[Nutrient.Energy]!.Value, 9);
-        Assert.True(await App.Database.Db.Get<long>("SELECT count(*) FROM ps_crud", []) >= 4);
+        Assert.True(await App.Database.Db.Get("SELECT count(*) AS n FROM ps_crud", [], row => row.GetLong("n")) >= 4);
     }
 
     [Fact]
@@ -203,14 +203,15 @@ public sealed class RecipeTests : AppTestContext
         var oats = await FoodLibrary.AddAsync(App.Database.Db, Household, new FoodInput("Oats", null, FoodBasis.Mass, 100, 379, 13.2, 67.7, 6.5, []), App.Clock);
         var id = await Recipes.CreateAsync(App.Database.Db, Household, new RecipeInput("Oats", 1, null, null, [new(null, oats, 50, "g", null)]), App.Clock);
         // The food row is held back, as if it hadn't synced yet.
-        var food = await App.Database.Db.Get<FoodRow>("SELECT id AS Id, name AS Name, basis AS Basis, energy_100 AS Energy100 FROM foods WHERE id = ?", [oats]);
+        var food = await App.Database.Db.Get("SELECT name, basis, energy_100 FROM foods WHERE id = ?", [oats],
+            row => (Name: row.GetString("name"), Basis: row.GetString("basis"), Energy100: row.GetDouble("energy_100")));
         await App.Database.Db.Execute("DELETE FROM foods WHERE id = ?", [oats]);
         Services.GetRequiredService<NavigationManager>().NavigateTo($"food/recipes/{id}");
         cut.WaitForAssertion(() => Assert.True(cut.Find("#save-recipe").HasAttribute("disabled")), Wait);
 
         await App.Database.Db.Execute(
             "INSERT INTO foods (id, household_id, source, name, basis, energy_100, nutrients_100, portions, verified) VALUES (?, ?, 'custom', ?, ?, ?, '{}', '[]', 0)",
-            [food.Id, Household, food.Name, food.Basis, food.Energy100]);
+            [oats, Household, food.Name, food.Basis, food.Energy100]);
         cut.WaitForAssertion(() =>
         {
             Assert.False(cut.Find("#save-recipe").HasAttribute("disabled"));

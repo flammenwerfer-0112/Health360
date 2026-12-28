@@ -72,7 +72,7 @@ public sealed class SavedMealTests : AppTestContext
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("#saved-meal-results")), Wait);
         Assert.Empty(await SavedMeals.SearchAsync(App.Database.Db, ProfileId, null, 20));
         // The entries logged from it stay.
-        Assert.Equal(2, (await FoodLog.DayAsync(App.Database.Db, ProfileId, Today.AddDays(1))).Length);
+        Assert.Equal(2, (await FoodLog.DayAsync(App.Database.Db, ProfileId, Today.AddDays(1))).Count);
     }
 
     [Fact]

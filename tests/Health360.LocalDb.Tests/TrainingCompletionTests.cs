@@ -34,7 +34,7 @@ public sealed class TrainingCompletionTests
         Assert.Equal(2, finished.CompletedSets);
         Assert.NotNull(CardioJson.Parse(finished.EnergyEstimate));
         var volume = await WorkoutLog.MuscleVolumeAsync(t.Db, Profile, new(2026, 11, 5), new(2026, 11, 5));
-        Assert.Equal(2, volume.Length);
+        Assert.Equal(2, volume.Count);
         Assert.All(volume, m => { Assert.Equal(2, m.Sets); Assert.Equal(500 + 225 * 0.45359237 * 5, m.VolumeKg, 9); });
         var writer = new FakeWriter();
         await Uploads.UploadPendingAsync(t.Db, writer, Clock, cancellationToken: TestContext.Current.CancellationToken);

@@ -27,28 +27,28 @@ public sealed partial class WorkoutService(PowerSyncDatabase db, ProfileService 
     public Task<SessionRow?> ActiveSessionAsync() => WorkoutLog.ActiveSessionAsync(db, RequireProfile());
 
     /// <summary>Fires now and after every change to anything the Train tab shows (<see cref="WorkoutLog.WatchTrainChanges"/>).</summary>
-    public IAsyncEnumerable<WorkoutLog.ChangeStamp[]> WatchTrainChanges(CancellationToken cancellationToken) =>
+    public IAsyncEnumerable<List<WorkoutLog.ChangeStamp>> WatchTrainChanges(CancellationToken cancellationToken) =>
         WorkoutLog.WatchTrainChanges(db, RequireProfile(), cancellationToken);
 
-    public Task<SessionRow[]> RecentSessionsAsync(int limit = 5) => WorkoutLog.RecentSessionsAsync(db, RequireProfile(), limit);
+    public Task<List<SessionRow>> RecentSessionsAsync(int limit = 5) => WorkoutLog.RecentSessionsAsync(db, RequireProfile(), limit);
 
     public Task<CardioZones?> CardioZonesAsync(ZoneSport sport, PhysiologyProfile physiology, DateOnly? date = null) =>
         CardioLog.ZonesAsync(db, RequireProfile(), sport, date ?? Today, physiology);
 
-    public IAsyncEnumerable<CardioLog.StoredZones[]> WatchCardioZoneChanges(CancellationToken cancellationToken) =>
+    public IAsyncEnumerable<List<CardioLog.StoredZones>> WatchCardioZoneChanges(CancellationToken cancellationToken) =>
         CardioLog.WatchZones(db, RequireProfile(), cancellationToken);
 
     public Task<string> SaveCardioAsync(CardioEntry entry, CardioPhysiology physiology, CardioZones? zones) =>
         CardioLog.SaveAsync(db, RequireProfile(), entry, physiology, zones, clock);
 
-    public Task<CardioSessionRow[]> CardioSessionsAsync(DateOnly from, DateOnly to) =>
+    public Task<List<CardioSessionRow>> CardioSessionsAsync(DateOnly from, DateOnly to) =>
         CardioLog.SessionsAsync(db, RequireProfile(), from, to);
 
-    public Task<TemplateRow[]> TemplatesAsync() => WorkoutPlans.TemplatesAsync(db, RequireProfile());
+    public Task<List<TemplateRow>> TemplatesAsync() => WorkoutPlans.TemplatesAsync(db, RequireProfile());
 
     public Task<TemplateRow?> TemplateAsync(string templateId) => WorkoutPlans.TemplateAsync(db, RequireProfile(), templateId);
 
-    public Task<TemplateExerciseRow[]> TemplateExercisesAsync(string templateId) => WorkoutPlans.TemplateExercisesAsync(db, RequireProfile(), templateId);
+    public Task<List<TemplateExerciseRow>> TemplateExercisesAsync(string templateId) => WorkoutPlans.TemplateExercisesAsync(db, RequireProfile(), templateId);
 
     public Task<string> CreateTemplateAsync(string name, IReadOnlyList<TemplateExerciseInput> exercises) =>
         WorkoutPlans.CreateTemplateAsync(db, RequireProfile(), name, exercises, clock);
@@ -65,7 +65,7 @@ public sealed partial class WorkoutService(PowerSyncDatabase db, ProfileService 
 
     public Task<IReadOnlyList<PlannedWorkout>> PlannedAsync(DateOnly from, DateOnly to) => WorkoutPlans.PlannedAsync(db, RequireProfile(), from, to);
 
-    public Task<PersonalRecordRow[]> RecordsAsync() => WorkoutLog.RecordsAsync(db, RequireProfile());
+    public Task<List<PersonalRecordRow>> RecordsAsync() => WorkoutLog.RecordsAsync(db, RequireProfile());
 
     public Task<string> StartAsync(string? templateId, string? scheduledId = null) =>
         WorkoutLog.StartAsync(db, RequireProfile(), templateId, LoadUnit, clock, scheduledId);
@@ -73,7 +73,7 @@ public sealed partial class WorkoutService(PowerSyncDatabase db, ProfileService 
     public IAsyncEnumerable<IReadOnlyList<LoggedExercise>> Watch(string sessionId, CancellationToken cancellationToken) =>
         WorkoutLog.Watch(db, RequireProfile(), sessionId, cancellationToken);
 
-    public Task<ExerciseRow[]> SearchExercisesAsync(string? query) => ExerciseLibrary.SearchAsync(db, query, 8);
+    public Task<List<ExerciseRow>> SearchExercisesAsync(string? query) => ExerciseLibrary.SearchAsync(db, query, 8);
 
     public Task<string> AddExerciseAsync(string sessionId, string exerciseId) =>
         WorkoutLog.AddExerciseAsync(db, RequireProfile(), sessionId, exerciseId, LoadUnit, clock);

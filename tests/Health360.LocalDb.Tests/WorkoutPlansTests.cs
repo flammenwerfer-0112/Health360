@@ -185,7 +185,7 @@ public class WorkoutPlansTests
         Assert.Equal(["Squat_Jump 100%", "Barbell Squat", "Front Squat"], (await ExerciseLibrary.SearchAsync(t.Db, "squat")).Select(e => e.Name));
         Assert.Equal(["Squat_Jump 100%"], (await ExerciseLibrary.SearchAsync(t.Db, "100%")).Select(e => e.Name));
         Assert.Equal(["Squat_Jump 100%"], (await ExerciseLibrary.SearchAsync(t.Db, "t_j")).Select(e => e.Name));
-        Assert.Equal(4, (await ExerciseLibrary.SearchAsync(t.Db, "")).Length);
+        Assert.Equal(4, (await ExerciseLibrary.SearchAsync(t.Db, "")).Count);
     }
 
     [Fact]

@@ -1,9 +1,10 @@
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
 /// <summary>One <c>consents</c> decision as the local database holds it.</summary>
-public sealed class ConsentRow
+public sealed class ConsentRow : IFromRow<ConsentRow>
 {
     public string Id { get; set; } = "";
 
@@ -15,6 +16,15 @@ public sealed class ConsentRow
     public long Granted { get; set; }
 
     public string DecidedAt { get; set; } = "";
+
+    public static ConsentRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        Kind = row.GetStringOr("Kind", ""),
+        Version = row.GetStringOr("Version", ""),
+        Granted = row.GetLongOrZero("Granted"),
+        DecidedAt = row.GetStringOr("DecidedAt", ""),
+    };
 }
 
 /// <summary>
@@ -87,8 +97,13 @@ public static class Consents
 
     private const double MillisecondsPerDay = 86_400_000;
 
-    private sealed class LastDecided
+    private sealed class LastDecided : IFromRow<LastDecided>
     {
         public double? Day { get; set; }
+
+        public static LastDecided FromRow(IQueryRow row) => new()
+        {
+            Day = row.GetDoubleOrNull("Day"),
+        };
     }
 }

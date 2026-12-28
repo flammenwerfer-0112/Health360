@@ -101,7 +101,7 @@ public sealed class PhysiologyTests : AppTestContext
         cut.WaitForAssertion(() => Assert.Contains("Not estimated while the medication setting", Values(cut), StringComparison.Ordinal), Wait);
         Assert.Empty(cut.FindAll("table.zones"));
         Assert.Contains("Enter a measured max heart rate", cut.Markup, StringComparison.Ordinal);
-        Assert.Equal(1, await App.Database.Db.Get<long>("SELECT takes_hr_lowering_medication FROM profiles WHERE id = ?", [ProfileId]));
+        Assert.Equal(1, await App.Database.Db.Get("SELECT takes_hr_lowering_medication FROM profiles WHERE id = ?", [ProfileId], row => row.GetLong("takes_hr_lowering_medication")));
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class PhysiologyTests : AppTestContext
         var expected = Health360.Domain.Physiology.Vo2Max.JacksonBmi(Health360.Domain.Physiology.Sex.Male, 6, 30, 80 / (1.8 * 1.8))!;
         cut.WaitForAssertion(() => Assert.Contains("Jackson (BMI) equation", Values(cut), StringComparison.Ordinal), Wait);
         Assert.Contains(MetricDisplay.Format(expected.Value, "ml/kg/min"), Values(cut), StringComparison.Ordinal);
-        Assert.Equal(6, await App.Database.Db.Get<long>("SELECT activity_rating FROM profiles WHERE id = ?", [ProfileId]));
+        Assert.Equal(6, await App.Database.Db.Get("SELECT activity_rating FROM profiles WHERE id = ?", [ProfileId], row => row.GetLong("activity_rating")));
 
         // A resting HR means the Jackson model no longer applies.
         await App.Database.SeedMeasurementAsync("0192f0c0-0000-7000-8000-0000000000c3", ProfileId, "resting_hr", 55, "bpm", 55, "2026-10-29");
@@ -130,7 +130,7 @@ public sealed class PhysiologyTests : AppTestContext
 
         await ClickAsync(() => cut.FindAll("[aria-labelledby=activity-title] button").Single(e => e.TextContent.Trim() == "Clear my rating"));
         cut.WaitForAssertion(() => Assert.Contains("answer the activity questions below", Values(cut), StringComparison.Ordinal), Wait);
-        Assert.Null(await App.Database.Db.Get<long?>("SELECT activity_rating FROM profiles WHERE id = ?", [ProfileId]));
+        Assert.Null(await App.Database.Db.Get("SELECT activity_rating FROM profiles WHERE id = ?", [ProfileId], row => row.GetLongOrNull("activity_rating")));
     }
 
     [Fact]

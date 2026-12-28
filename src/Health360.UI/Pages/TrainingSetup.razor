@@ -170,11 +170,11 @@
     private DateOnly? endsOn;
     private bool loaded, busy, weekly;
     private DayOfWeek weekday = DayOfWeek.Monday;
-    private WorkoutService.HouseholdChoice[] households = [];
-    private TrainingLocationRow[] locations = [];
-    private ProgramRow[] programs = [];
-    private TemplateRow[] templates = [];
-    private ScheduleEntryRow[] schedule = [];
+    private List<WorkoutService.HouseholdChoice> households = [];
+    private List<TrainingLocationRow> locations = [];
+    private List<ProgramRow> programs = [];
+    private List<TemplateRow> templates = [];
+    private List<ScheduleEntryRow> schedule = [];
     private IReadOnlyList<PlannedWorkout> calendar = [];
     private readonly List<PlateEditor> plates = [];
 

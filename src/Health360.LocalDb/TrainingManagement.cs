@@ -2,6 +2,7 @@ using FluentValidation;
 using Health360.Contracts.Training;
 using Health360.Domain.Units;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
@@ -22,18 +23,27 @@ public static partial class TrainingLocations
     }
 }
 
-public sealed class ScheduleEntryRow
+public sealed class ScheduleEntryRow : IFromRow<ScheduleEntryRow>
 {
     public string Id { get; set; } = "";
     public string TemplateId { get; set; } = "";
     public string TemplateName { get; set; } = "";
     public long? Weekday { get; set; }
     public string? ScheduledOn { get; set; }
+
+    public static ScheduleEntryRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        TemplateId = row.GetStringOr("TemplateId", ""),
+        TemplateName = row.GetStringOr("TemplateName", ""),
+        Weekday = row.GetLongOrNull("Weekday"),
+        ScheduledOn = row.GetStringOrNull("ScheduledOn"),
+    };
 }
 
 public static partial class WorkoutPlans
 {
-    public static Task<ScheduleEntryRow[]> ScheduleEntriesAsync(IPowerSyncDatabase db, string profileId, string? programId) =>
+    public static Task<List<ScheduleEntryRow>> ScheduleEntriesAsync(IPowerSyncDatabase db, string profileId, string? programId) =>
         db.GetAll<ScheduleEntryRow>("SELECT s.id AS Id, s.template_id AS TemplateId, t.name AS TemplateName, s.weekday AS Weekday, " +
             "s.scheduled_on AS ScheduledOn FROM scheduled_workouts s LEFT JOIN workout_templates t ON t.id = s.template_id " +
             "WHERE s.profile_id = ? AND s.program_id IS ? ORDER BY s.weekday, s.scheduled_on, s.id", [profileId, programId]);

@@ -1,5 +1,6 @@
 using Health360.LocalDb.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb.Tests;
 
@@ -128,7 +129,7 @@ public class LocalDatabaseTests
         // HttpClient is still dialling leaves that connection idle in the pool for about 75 s with nothing sent on it
         // (see HoldingSyncServer), and counting those made this test fail intermittently under CPU load.
         // The Connecting flag isn't checked: a reconnect the disconnect overtook can set it again afterwards with
-        // nothing running (PowerSync.Common 1.0.0), and the app never reads it.
+        // nothing running (seen with PowerSync.Common 1.0.0), and the app never reads it.
         var running = new List<(HoldingSyncServer Server, TestDatabase Test, LocalDatabase Local, int Sent)>();
         try
         {
@@ -184,9 +185,25 @@ public class LocalDatabaseTests
     }
 
     [Fact]
+    public async Task OnlyACompleteSyncCountsAsSyncedAndAClearForgetsIt()
+    {
+        await using var t = await TestDatabase.OpenAsync();
+        Assert.False(await LocalDatabase.HasSyncedAsync(t.Db));
+
+        // Some buckets only (a priority of their own), then everything.
+        await t.Db.Execute("INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (1, unixepoch() * 1000000)");
+        Assert.False(await LocalDatabase.HasSyncedAsync(t.Db));
+        await t.Db.Execute("INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, unixepoch() * 1000000)");
+        Assert.True(await LocalDatabase.HasSyncedAsync(t.Db));
+
+        await t.Db.DisconnectAndClear();
+        Assert.False(await LocalDatabase.HasSyncedAsync(t.Db));
+    }
+
+    [Fact]
     public async Task DisposingWhileAReconnectIsStartingNeitherCrashesNorHangs()
     {
-        // PowerSync.Common 1.0.0 overflows the stack, killing the process, if Close lands while a Connect
+        // PowerSync.Common (1.0.1 still) overflows the stack, killing the process, if Close lands while a Connect
         // is still tearing down the previous connection. A reconnect followed straight away by shutdown is
         // what the sync tests' cleanup does, and so does an app closed mid-reconnect.
         var timeout = TimeSpan.FromSeconds(10);
@@ -232,8 +249,13 @@ public class LocalDatabaseTests
         Assert.True(t.Db.Closed);
     }
 
-    private sealed class Count
+    private sealed class Count : IFromRow<Count>
     {
         public long N { get; set; }
+
+        public static Count FromRow(IQueryRow row) => new()
+        {
+            N = row.GetLongOrZero("N"),
+        };
     }
 }

@@ -27,7 +27,7 @@
     [Parameter] public EventCallback<double> ApplyKg { get; set; }
     [Parameter] public double? SuggestedKg { get; set; }
     private readonly string controlId = "plate-" + Guid.NewGuid().ToString("N");
-    private TrainingLocationRow[] locations = [];
+    private List<TrainingLocationRow> locations = [];
     private string locationId = "", target = "100", unit = "kg";
     private PlateLoad? result;
     private string? error;

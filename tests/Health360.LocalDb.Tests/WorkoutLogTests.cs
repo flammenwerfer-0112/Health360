@@ -3,6 +3,7 @@ using Health360.Contracts.Training;
 using Health360.Domain.Training;
 using Health360.Domain.Units;
 using Health360.LocalDb.Tests.Support;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb.Tests;
 
@@ -126,11 +127,11 @@ public class WorkoutLogTests
         // 100 × 6 beats the reps done at 100 kg, and its e1RM (120) and volume (600) beat 102.5 × 5's.
         Assert.Equal([RecordKind.E1rm, RecordKind.Reps, RecordKind.Volume], second[1].Select(r => r.Kind));
         var records = await WorkoutLog.RecordsAsync(t.Db, Profile, Squat);
-        Assert.Equal(6, records.Length);
+        Assert.Equal(6, records.Count);
         var e1rm = records.Last(r => r.Kind == "e1rm");
         Assert.Equal((102.5 * (1 + (5 / 30.0)), "epley", 102.5, 5L, "Barbell Squat"), (e1rm.Value, e1rm.E1rmFormula, e1rm.WeightKg, e1rm.Reps, e1rm.ExerciseName));
         Assert.Equal((6.0, 100.0), (records.Single(r => r.Kind == "reps").Value, records.Single(r => r.Kind == "reps").WeightKg));
-        Assert.Equal(2, await t.Db.Get<long>("SELECT count(*) FROM set_logs WHERE is_pr = 1", []));
+        Assert.Equal(2, await t.Db.Get("SELECT count(*) AS n FROM set_logs WHERE is_pr = 1", [], row => row.GetLong("n")));
 
         var writer = new FakeWriter();
         await Uploads.UploadPendingAsync(t.Db, writer, clock, cancellationToken: Ct);
@@ -165,7 +166,7 @@ public class WorkoutLogTests
         var records = await LogSessionAsync(t, clock, (80, "kg", 5, "warmup"));
 
         Assert.Empty(records.Single());
-        Assert.Equal(1, await t.Db.Get<long>("SELECT count(*) FROM set_logs WHERE set_type = 'warmup' AND e1rm_kg IS NULL AND e1rm_formula IS NULL", []));
+        Assert.Equal(1, await t.Db.Get("SELECT count(*) AS n FROM set_logs WHERE set_type = 'warmup' AND e1rm_kg IS NULL AND e1rm_formula IS NULL", [], row => row.GetLong("n")));
     }
 
     [Fact]
@@ -245,14 +246,14 @@ public class WorkoutLogTests
         await using var t = await OpenAsync();
         var clock = new SteppingClock();
         await LogSessionAsync(t, clock, (100, "kg", 5, "working"));
-        var set = await t.Db.Get<string>("SELECT id FROM set_logs", []);
+        var set = await t.Db.Get("SELECT id FROM set_logs", [], row => row.GetString("id"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => WorkoutLog.ChangeSetAsync(t.Db, Profile, set, e => e with { Reps = 1 }, clock));
         await Assert.ThrowsAsync<InvalidOperationException>(() => WorkoutLog.UncompleteSetAsync(t.Db, Profile, set, clock));
         await Assert.ThrowsAsync<InvalidOperationException>(() => WorkoutLog.DeleteSetAsync(t.Db, Profile, set));
         await Assert.ThrowsAsync<InvalidOperationException>(() => WorkoutLog.CompleteSetAsync(t.Db, Profile, set, clock));
 
-        Assert.Equal(5L, await t.Db.Get<long>("SELECT reps FROM set_logs", []));
+        Assert.Equal(5L, await t.Db.Get("SELECT reps FROM set_logs", [], row => row.GetLong("reps")));
     }
 
     [Fact]
@@ -302,7 +303,7 @@ public class WorkoutLogTests
         var after = await WorkoutLog.ExercisesAsync(t.Db, Profile, session);
         Assert.Equal((45.0, true), (after[0].Sets.Single().DurationSeconds!.Value, after[0].Sets.Single().Completed));
         Assert.Equal((2.0, "km", 480.0), (after[1].Sets.Single().Distance!.Value, after[1].Sets.Single().DistanceUnit!, after[1].Sets.Single().DurationSeconds!.Value));
-        Assert.Equal(2000.0, await t.Db.Get<double>("SELECT distance_m FROM set_logs WHERE id = ?", [row]));
+        Assert.Equal(2000.0, await t.Db.Get("SELECT distance_m FROM set_logs WHERE id = ?", [row], row => row.GetDouble("distance_m")));
 
         // The next set copies the time and distance, ready for one tap.
         var next = await WorkoutLog.AddSetAsync(t.Db, Profile, after[1].Id, "kg", clock);
@@ -391,7 +392,7 @@ public class WorkoutLogTests
         await WorkoutLog.CompleteSetAsync(t.Db, Profile, second, clock);
         // As if the heavier set came back from the server: Postgres' text form, ten minutes after the first set. As text
         // it sorts before the first set's "T…Z" time.
-        var firstAt = DateTimeOffset.Parse(await t.Db.Get<string>("SELECT completed_at FROM set_logs WHERE id = ?", [first]), System.Globalization.CultureInfo.InvariantCulture);
+        var firstAt = DateTimeOffset.Parse(await t.Db.Get("SELECT completed_at FROM set_logs WHERE id = ?", [first], row => row.GetString("completed_at")), System.Globalization.CultureInfo.InvariantCulture);
         var laterAt = firstAt.AddMinutes(10).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss'+00'", System.Globalization.CultureInfo.InvariantCulture);
         await t.Db.Execute("UPDATE set_logs SET completed_at = ? WHERE id = ?", [laterAt, second]);
 
@@ -515,7 +516,7 @@ public class WorkoutLogTests
         public void Advance(TimeSpan by) => now += by;
     }
 
-    private sealed class SetRow
+    private sealed class SetRow : IFromRow<SetRow>
     {
         public double? WeightKg { get; set; }
 
@@ -524,5 +525,13 @@ public class WorkoutLogTests
         public string? E1rmFormula { get; set; }
 
         public long IsPr { get; set; }
+
+        public static SetRow FromRow(IQueryRow row) => new()
+        {
+            WeightKg = row.GetDoubleOrNull("WeightKg"),
+            E1rmKg = row.GetDoubleOrNull("E1rmKg"),
+            E1rmFormula = row.GetStringOrNull("E1rmFormula"),
+            IsPr = row.GetLongOrZero("IsPr"),
+        };
     }
 }

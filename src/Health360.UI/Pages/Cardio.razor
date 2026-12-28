@@ -317,7 +317,7 @@
         await FormChangedAsync();
     }
 
-    private async Task WatchZonesAsync(IAsyncEnumerable<CardioLog.StoredZones[]> changes, CancellationToken token)
+    private async Task WatchZonesAsync(IAsyncEnumerable<List<CardioLog.StoredZones>> changes, CancellationToken token)
     {
         try
         {

@@ -200,7 +200,7 @@ public sealed class FoodLogTests
 
         Assert.Equal(["Granola", "Rolled oats"], (await FoodLibrary.SearchAsync(t.Db, "oat", 10)).Select(f => f.Name));
         Assert.Equal(["100%_juice"], (await FoodLibrary.SearchAsync(t.Db, "0%_", 10)).Select(f => f.Name));
-        Assert.Equal(3, (await FoodLibrary.SearchAsync(t.Db, "", 10)).Length);
+        Assert.Equal(3, (await FoodLibrary.SearchAsync(t.Db, "", 10)).Count);
 
         await FoodLog.LogFoodAsync(t.Db, Profile, oats, "breakfast", Day, 40, "g", null, clock);
         await FoodLog.LogFoodAsync(t.Db, Profile, granola, "snack", Day, 30, "g", null, clock);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.Sync.Tests.Support;
 
@@ -132,7 +133,7 @@ public sealed class Device : IAsyncDisposable
     }
 
     /// <summary>Every measurement this device holds, whoever's profile it is: the leak checks must see all of them.</summary>
-    public Task<MeasurementRow[]> MeasurementsAsync() =>
+    public Task<List<MeasurementRow>> MeasurementsAsync() =>
         Db.GetAll<MeasurementRow>("SELECT id AS Id, profile_id AS ProfileId, value AS Value FROM measurements");
 
     public async Task<long> PendingAsync() => await Uploads.PendingUploadCountAsync(Db);
@@ -147,7 +148,7 @@ public sealed class Device : IAsyncDisposable
     public Task SyncedAsync(string table, string id) =>
         Wait.ForAsync(
             async () => await Db.GetAll<Row>("SELECT row_id AS Id FROM ps_oplog WHERE row_type = ? AND row_id = ?", [table, id]),
-            rows => rows.Length == 1);
+            rows => rows.Count == 1);
 
     public async ValueTask DisposeAsync()
     {
@@ -166,17 +167,29 @@ public sealed class Device : IAsyncDisposable
         }
     }
 
-    public sealed class Row
+    public sealed class Row : IFromRow<Row>
     {
         public string Id { get; set; } = "";
+
+        public static Row FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+        };
     }
 
-    public sealed class MeasurementRow
+    public sealed class MeasurementRow : IFromRow<MeasurementRow>
     {
         public string Id { get; set; } = "";
 
         public string ProfileId { get; set; } = "";
 
         public double Value { get; set; }
+
+        public static MeasurementRow FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            ProfileId = row.GetStringOr("ProfileId", ""),
+            Value = row.GetDoubleOrZero("Value"),
+        };
     }
 }

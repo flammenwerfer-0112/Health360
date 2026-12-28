@@ -1,6 +1,5 @@
 using Health360.LocalDb;
 using PowerSync.Common.MDSQLite;
-using PowerSync.Maui.SQLite;
 
 namespace Health360.Maui.Data;
 
@@ -21,7 +20,7 @@ public static class MauiLocalDb
     {
         services.AddSingleton<IDatabaseOwnerStore, PreferencesOwnerStore>();
         return services.AddLocalDatabase(
-            _ => new MAUISQLiteDBOpenFactory(new MDSQLiteOpenFactoryOptions
+            _ => new MDSQLiteDBOpenFactory(new MDSQLiteOpenFactoryOptions
             {
                 DbFilename = Path.Combine(FileSystem.AppDataDirectory, FileName),
             }),

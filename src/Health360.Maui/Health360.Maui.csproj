@@ -67,7 +67,6 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" />
     <PackageReference Include="PowerSync.Common" />
-    <PackageReference Include="PowerSync.Maui" />
     <PackageReference Include="BarcodeScanning.Native.Maui" />
   </ItemGroup>
 

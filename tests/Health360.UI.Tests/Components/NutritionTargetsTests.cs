@@ -89,7 +89,7 @@ public sealed class NutritionTargetsTests : AppTestContext
 
         var row = await NutritionTargetStore.GetAsync(App.Database.Db, ProfileId);
         Assert.Equal(TargetSettings.Default with { EnergyAdjustmentKcal = -500, FatPercent = 25 }, row!.ToSettings());
-        Assert.Equal(1, await App.Database.Db.Get<long>("SELECT count(*) FROM ps_crud WHERE data LIKE '%nutrition_targets%'", []));
+        Assert.Equal(1, await App.Database.Db.Get("SELECT count(*) AS n FROM ps_crud WHERE data LIKE '%nutrition_targets%'", [], row => row.GetLong("n")));
 
         BackToFood(cut);
         cut.WaitForAssertion(() => Assert.Contains("of 2,796 kcal", Target(cut, "energy"), StringComparison.Ordinal), Wait);

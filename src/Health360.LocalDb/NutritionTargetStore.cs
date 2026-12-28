@@ -2,11 +2,12 @@ using Health360.Domain.Ids;
 using Health360.Domain.Nutrition;
 using Health360.Domain.Units;
 using PowerSync.Common.Client;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb;
 
 /// <summary>One <c>nutrition_targets</c> row: how a profile's daily targets are set.</summary>
-public sealed class NutritionTargetRow
+public sealed class NutritionTargetRow : IFromRow<NutritionTargetRow>
 {
     public string Id { get; set; } = "";
 
@@ -29,6 +30,21 @@ public sealed class NutritionTargetRow
     public double? ManualFatG { get; set; }
 
     public double? ManualCarbohydrateG { get; set; }
+
+    public static NutritionTargetRow FromRow(IQueryRow row) => new()
+    {
+        Id = row.GetStringOr("Id", ""),
+        Method = row.GetStringOr("Method", ""),
+        EnergyAdjustmentKcal = row.GetDoubleOrNull("EnergyAdjustmentKcal"),
+        ProteinBasis = row.GetStringOr("ProteinBasis", ""),
+        ProteinRatio = row.GetDoubleOrNull("ProteinRatio"),
+        ProteinRatioUnit = row.GetStringOr("ProteinRatioUnit", ""),
+        FatPercent = row.GetDoubleOrNull("FatPercent"),
+        ManualEnergyKcal = row.GetDoubleOrNull("ManualEnergyKcal"),
+        ManualProteinG = row.GetDoubleOrNull("ManualProteinG"),
+        ManualFatG = row.GetDoubleOrNull("ManualFatG"),
+        ManualCarbohydrateG = row.GetDoubleOrNull("ManualCarbohydrateG"),
+    };
 
     /// <summary>
     /// The settings the row holds, or null when a synced row can't be read (an unknown method or unit, a missing
@@ -86,7 +102,7 @@ public static class NutritionTargetStore
     }
 
     /// <summary>The profile's row (empty when none is saved), now and after every change.</summary>
-    public static IAsyncEnumerable<NutritionTargetRow[]> Watch(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<List<NutritionTargetRow>> Watch(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Watch<NutritionTargetRow>(MineSql, [IdFor(profileId), profileId],
@@ -152,8 +168,13 @@ public static class NutritionTargetStore
             && Grams(s.ManualProteinG) && Grams(s.ManualFatG) && Grams(s.ManualCarbohydrateG);
     }
 
-    internal sealed class Created
+    internal sealed class Created : IFromRow<Created>
     {
         public string CreatedAt { get; set; } = "";
+
+        public static Created FromRow(IQueryRow row) => new()
+        {
+            CreatedAt = row.GetStringOr("CreatedAt", ""),
+        };
     }
 }

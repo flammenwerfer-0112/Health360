@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Health360.LocalDb.Tests.Support;
+using PowerSync.Common.DB;
 
 namespace Health360.LocalDb.Tests;
 
@@ -103,7 +104,7 @@ public class UploadTests
         Assert.Equal(["forged", "fine"], writer.Writes.Select(w => w.Id));
         Assert.Equal(0, await Uploads.PendingUploadCountAsync(t.Db));
         var row = await t.Db.Get<FailedRow>(
-            "SELECT table_name AS TableName, row_id AS RowId, op AS Op, data AS Data, error_code AS ErrorCode, failed_at AS FailedAt FROM failed_uploads");
+            "SELECT id AS Id, table_name AS TableName, row_id AS RowId, op AS Op, data AS Data, error_code AS ErrorCode, failed_at AS FailedAt FROM failed_uploads");
         Assert.Equal(("measurements", "forged", "PUT", "42501", "2026-10-30T12:00:00.000Z"), (row.TableName, row.RowId, row.Op, row.ErrorCode, row.FailedAt));
         Assert.Equal("a", JsonNode.Parse(row.Data)!["method"]!.GetValue<string>());
     }
@@ -226,7 +227,7 @@ public class UploadTests
         var result = await Uploads.RetryFailedUploadAsync(t.Db, id, writer, Clock, TestContext.Current.CancellationToken);
 
         Assert.Equal(RetryResult.Rejected, result);
-        Assert.Equal("42501", (await t.Db.Get<FailedRow>("SELECT error_code AS ErrorCode FROM failed_uploads")).ErrorCode);
+        Assert.Equal("42501", await t.Db.Get("SELECT error_code FROM failed_uploads", [], row => row.GetString("error_code")));
     }
 
     [Fact]
@@ -243,7 +244,7 @@ public class UploadTests
         var result = await Uploads.RetryFailedUploadAsync(t.Db, id, writer, Clock, TestContext.Current.CancellationToken);
 
         Assert.Equal(RetryResult.Offline, result);
-        Assert.Equal("23514", (await t.Db.Get<FailedRow>("SELECT error_code AS ErrorCode FROM failed_uploads")).ErrorCode);
+        Assert.Equal("23514", await t.Db.Get("SELECT error_code FROM failed_uploads", [], row => row.GetString("error_code")));
     }
 
     [Fact]
@@ -254,7 +255,7 @@ public class UploadTests
         await Uploads.UploadPendingAsync(t.Db, new FakeWriter { Fail = _ => new RemoteWriteException("no", "23514") }, Clock, cancellationToken: TestContext.Current.CancellationToken);
         await t.Db.Execute("UPDATE measurements SET method = ? WHERE id = ?", ["fixed", "n1"]);
         await Uploads.UploadPendingAsync(t.Db, new FakeWriter { Fail = w => w.Op == "PATCH" ? new RemoteWriteException("no", "23514") : null }, Clock, cancellationToken: TestContext.Current.CancellationToken);
-        var patchId = (await t.Db.Get<FailedRow>("SELECT id AS Id FROM failed_uploads WHERE op = 'PATCH'")).Id;
+        var patchId = await t.Db.Get("SELECT id FROM failed_uploads WHERE op = 'PATCH'", [], row => row.GetString("id"));
         using var http = new HttpClient(new HtmlPage()) { BaseAddress = new Uri("http://127.0.0.1:54321/") };
         var writer = new PostgrestWriter(http, new FixedSession(new SessionToken("u", "t")), new MemoryOwnerStore { Owner = "u" }, "anon");
 
@@ -287,7 +288,7 @@ public class UploadTests
     }
 
     private static async Task<string> QuarantinedId(TestDatabase t) =>
-        (await t.Db.Get<FailedRow>("SELECT id AS Id FROM failed_uploads")).Id;
+        await t.Db.Get("SELECT id FROM failed_uploads", [], row => row.GetString("id"));
 
     /// <summary>Answers every request with 200 and an HTML page, as a captive portal does.</summary>
     private sealed class HtmlPage : HttpMessageHandler
@@ -296,7 +297,7 @@ public class UploadTests
             Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("<html>Sign in</html>") });
     }
 
-    private sealed class FailedRow
+    private sealed class FailedRow : IFromRow<FailedRow>
     {
         public string Id { get; set; } = "";
 
@@ -311,6 +312,17 @@ public class UploadTests
         public string? ErrorCode { get; set; }
 
         public string FailedAt { get; set; } = "";
+
+        public static FailedRow FromRow(IQueryRow row) => new()
+        {
+            Id = row.GetStringOr("Id", ""),
+            TableName = row.GetStringOr("TableName", ""),
+            RowId = row.GetStringOr("RowId", ""),
+            Op = row.GetStringOr("Op", ""),
+            Data = row.GetStringOr("Data", ""),
+            ErrorCode = row.GetStringOrNull("ErrorCode"),
+            FailedAt = row.GetStringOr("FailedAt", ""),
+        };
     }
 
     [Fact]
