@@ -3,7 +3,7 @@
 # Codespaces only; does not start Docker services or access Supabase credentials.
 set -euo pipefail
 
-VERSION='2.122.0'
+VERSION='3.8.0'
 INSTALL_DIR="${HOME}/.local/bin"
 BIN="${INSTALL_DIR}/supabase"
 
