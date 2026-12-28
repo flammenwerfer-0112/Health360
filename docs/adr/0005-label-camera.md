@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-06
+- **Update:** 2026-12-28. Rechecked on .NET 11: CommunityToolkit.Maui.Camera 9.0.0 supports it but is built against CameraX 1.5, still behind the scanner's 1.6, so the decision stands.
 
 ## Context
 
@@ -28,4 +29,4 @@ Take label photos with the **barcode scanner's `CameraView`**, on a separate pag
 - The upright turn assumes CameraX's default camera for a facing is the first camera with that facing that Android lists, and Windows webcams deliver upright frames. A Windows tablet's rear camera in portrait may come out sideways; the member sees that before sending.
 - The camera page, the frame's orientation and crop, the permission prompt and Windows webcams are checked on devices. The core suite covers the guide and crop geometry, the turn, and the Food tab's handling of each outcome.
 
-**Revisit this decision** if frames prove too soft for reliable OCR on common devices, or if a .NET 10 camera library with stills and a CameraX version compatible with the scanner's becomes available.
+**Revisit this decision** if frames prove too soft for reliable OCR on common devices, or if a camera library for the app's .NET version with stills and a CameraX version compatible with the scanner's becomes available.
