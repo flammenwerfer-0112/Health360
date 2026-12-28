@@ -20,8 +20,8 @@ if [[ ! -x "$SUPABASE" ]]; then
   printf 'Run bash tools/codespaces/install-supabase-cli.sh first.\n' >&2
   exit 1
 fi
-if [[ "$("$SUPABASE" --version)" != '2.122.0' ]]; then
-  printf 'Supabase CLI must be version 2.122.0 (matching CI).\n' >&2
+if [[ "$("$SUPABASE" --version)" != '3.8.0' ]]; then
+  printf 'Supabase CLI must be version 3.8.0 (matching CI).\n' >&2
   exit 1
 fi
 

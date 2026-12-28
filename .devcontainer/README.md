@@ -1,7 +1,7 @@
 # Health360 in GitHub Codespaces
 
 The Dev Container uses Ubuntu 26.04, .NET SDK 11.0.101, and Docker-in-Docker.
-`postCreateCommand` installs Supabase CLI **2.122.0** (matching GitHub Actions CI) and restores the core solution.
+`postCreateCommand` installs Supabase CLI **3.8.0** (matching GitHub Actions CI) and restores the core solution.
 It does **not** start Supabase, PowerSync, or any other Docker services.
 
 **After an SDK update, rebuild the container.** `global.json` pins the SDK exactly (`rollForward: disable`), and an SDK update (from Dependabot or `tools/ci/sync-sdk-pin.sh`) changes `devcontainer.json` to match. A container built before the update still has the old SDK, so every `dotnet` command fails with "A compatible .NET SDK was not found". Run **Codespaces: Rebuild Container** (or **Dev Containers: Rebuild Container** locally) from the command palette after pulling such a change. New Codespaces get the right SDK automatically.
@@ -31,7 +31,7 @@ bash tools/codespaces/install-supabase-cli.sh
 Check versions and run core tests:
 
 ```bash
-supabase --version  # 2.122.0
+supabase --version  # 3.8.0
 dotnet --version    # 11.0.101
 dotnet test --solution Health360.Core.slnf
 ```

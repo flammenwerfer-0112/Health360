@@ -78,7 +78,7 @@ With the local Supabase stack available, CI's database checks are:
 ```sh
 supabase db start
 supabase test db
-supabase db lint --level warning --fail-on error
+supabase db lint --level warning --fail-on error --ignore '42883:extensions.grant_pg_net_api_access'
 dotnet run --project tools/drift -c Release -p:ContinuousIntegrationBuild=true
 dotnet test --project tests/Health360.Server.Tests -c Release --filter-trait "Category=Database"
 dotnet test --project tests/Health360.Importers.Tests -c Release --filter-trait "Category=Database"
