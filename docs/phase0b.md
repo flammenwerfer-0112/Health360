@@ -27,7 +27,7 @@ Deferred on purpose, not missed:
 - **Real Auth server for the API's checks.** The `/auth/v1/user` lookup and the JWKS format are tested against a fake that follows Supabase's documented responses ([API authentication](#api-authentication)).
 - **Contracts in the drift check.** `tools/drift` compares `AppSchema` with Postgres, not the C# contracts ([Schema drift](#schema-drift)).
 - **Remove `notes`.** **Done** (2026-11-02): `20261102000001_drop_notes.sql` drops the table, its `notes` sharing grants and the category. The two-client sync tests, the upload and account-binding tests and the identity pgTAP test (`01_identity_sharing`) use weigh-ins in `measurements` instead, and the Today tab no longer has the sync test. A device that still has a queued notes write gets PostgREST's `PGRST205` (no such table), which is quarantined in `failed_uploads` rather than blocking the queue.
-- **Physical Android phone.** The foundation's Android checks ran in the emulator. The app has since run on a physical phone (2026-12-29, Samsung SM-A356U1, Android 17) for the camera checks only ([ADR 0005](adr/0005-label-camera.md#device-checks)). The notes and offline checks were not repeated there.
+- **Physical Android phone.** The foundation's Android checks ran in the emulator. The app has since run on a physical phone (2026-12-28, Samsung SM-A356U1, Android 17) for the camera checks only ([ADR 0005](adr/0005-label-camera.md#device-checks)). The notes and offline checks were not repeated there.
 
 ## What the scaffold contains
 

@@ -31,7 +31,7 @@ Take label photos with the **barcode scanner's `CameraView`**, on a separate pag
 
 ## Device checks
 
-Checked by hand on 2026-12-29, on the pull request's code before it was merged, on a Samsung SM-A356U1 (Android 17, API 37) and a Windows PC with a webcam. All passed:
+Checked by hand on 2026-12-28, on the pull request's code before it was merged, on a Samsung SM-A356U1 (Android 17, API 37) and a Windows PC with a webcam. All passed:
 
 - Android: the photo is upright and matches what the preview showed, in portrait and landscape.
 - Android: allowing and refusing camera permission, Cancel and Back.
