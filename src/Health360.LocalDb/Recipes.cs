@@ -154,7 +154,7 @@ public sealed record RecipeDetail(RecipeRow Recipe, IReadOnlyList<RecipeIngredie
 /// </summary>
 public static class Recipes
 {
-    private const string RecipeColumns =
+    internal const string RecipeColumns =
         "r.id AS Id, r.household_id AS HouseholdId, r.name AS Name, r.servings AS Servings, r.cooked_weight AS CookedWeight, " +
         "r.cooked_weight_unit AS CookedWeightUnit, r.cooked_weight_g AS CookedWeightG";
 

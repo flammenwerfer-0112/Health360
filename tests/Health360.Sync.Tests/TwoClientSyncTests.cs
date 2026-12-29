@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using Health360.Contracts.Nutrition;
 using Health360.Contracts.Training;
+using Health360.Domain.Nutrition;
 using Health360.Domain.Training;
 using Health360.Domain.Units;
 using Health360.Sync.Tests.Support;
@@ -333,6 +335,68 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         await A1.DrainAsync();
         await Wait.ForAsync(() => MetricPins.ListAsync(A2.Db, profile), pins => pins.Count == 0);
         Assert.Empty(await FailedAsync(A1, pinId));
+    }
+
+    [Fact]
+    public async Task FavoritesAndWaterReachTheOwnersDevicesOnlyAndAFavoriteCanBeRemovedAndAddedAgain()
+    {
+        var profile = fx.Alex.ProfileId;
+        var household = (await IdsAsync(A1, "SELECT household_id AS Id FROM household_members WHERE profile_id = ?", profile)).First();
+        var food = await FoodLibrary.AddAsync(A1.Db, household, new FoodInput("Sync test oats", null, FoodBasis.Mass, 100, 380, 13, 60, 7, []), TimeProvider.System);
+        await A1.DrainAsync();
+        await A2.SyncedAsync("foods", food);
+        var favorite = FoodFavorite.IdForFood(Guid.Parse(profile), Guid.Parse(food)).ToString("D");
+
+        // Both devices mark the food while A2 is offline: the ids are the same, so A2's upload is an upsert, not a second row.
+        await A2.DrainAsync();
+        await A2.DisconnectAsync();
+        await FoodFavorites.SetFoodAsync(A2.Db, profile, food, true, TimeProvider.System);
+        await FoodFavorites.SetFoodAsync(A1.Db, profile, food, true, TimeProvider.System);
+        var day = new DateOnly(2026, 10, 2);
+        var water = await WaterLog.AddAsync(A1.Db, profile, day, 8, "fl_oz", TimeProvider.System);
+        await A1.DrainAsync();
+        await A2.ConnectAsync();
+        await A2.DrainAsync();
+        await A1.SyncedAsync("food_favorites", favorite);
+        await A2.SyncedAsync("food_favorites", favorite);
+        await A2.SyncedAsync("water_entries", water);
+        Assert.Empty(await FailedAsync(A1, favorite));
+        Assert.Empty(await FailedAsync(A2, favorite));
+        Assert.Empty(await FailedAsync(A1, water));
+        // SyncedAsync sees a row as downloaded; it shows in its table a moment later.
+        await Wait.ForAsync(() => WaterLog.DayAsync(A2.Db, profile, day), rows => rows.Count == 1);
+        var entry = Assert.Single(await WaterLog.DayAsync(A2.Db, profile, day));
+        Assert.Equal((8.0, "fl_oz", 8 * 29.5735295625), (entry.Volume, entry.VolumeUnit, entry.VolumeMl));
+
+        // Each device sets a water target while A2 is offline: one row, and the last upload wins on both.
+        var target = WaterTargetStore.IdFor(profile);
+        await A2.DisconnectAsync();
+        await WaterTargetStore.SaveAsync(A2.Db, profile, 64, "fl_oz", TimeProvider.System);
+        await WaterTargetStore.SaveAsync(A1.Db, profile, 2, "l", TimeProvider.System);
+        await A1.DrainAsync();
+        await A2.ConnectAsync();
+        await A2.DrainAsync();
+        foreach (var device in new[] { A1, A2 })
+        {
+            await Wait.ForAsync(() => WaterTargetStore.GetAsync(device.Db, profile), t => t is { Volume: 64, VolumeUnit: "fl_oz" });
+            Assert.Empty(await FailedAsync(device, target));
+        }
+
+        // Removed on one device it goes from the other, and its derived id can be used again.
+        await FoodFavorites.SetFoodAsync(A2.Db, profile, food, false, TimeProvider.System);
+        await A2.DrainAsync();
+        await Wait.ForAsync(() => FoodFavorites.FoodsAsync(A1.Db, profile), foods => foods.Count == 0);
+        await FoodFavorites.SetFoodAsync(A1.Db, profile, food, true, TimeProvider.System);
+        await A1.DrainAsync();
+        await Wait.ForAsync(() => FoodFavorites.FoodsAsync(A2.Db, profile), foods => foods.Count == 1);
+
+        // B's own write coming back means B's stream has caught up past Alex's rows; none of them arrived.
+        var marker = await B.AddWeightAsync(70);
+        await B.SyncedAsync("measurements", marker);
+        Assert.Empty(await IdsAsync(B, "SELECT id AS Id FROM food_favorites"));
+        Assert.Empty(await IdsAsync(B, "SELECT id AS Id FROM water_entries"));
+        Assert.Empty(await IdsAsync(B, "SELECT id AS Id FROM water_targets"));
+        Assert.Empty(await IdsAsync(B, "SELECT row_id AS Id FROM ps_oplog WHERE row_id IN (?, ?, ?)", favorite, water, target));
     }
 
     [Fact]

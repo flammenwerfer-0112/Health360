@@ -277,6 +277,39 @@ public sealed class CanonicalUnitParityTests
         }
     }
 
+    /// <summary>
+    /// A favorite has the id <see cref="FoodFavorite"/> gives on every device, and the server checks it with
+    /// <c>private.food_favorite_id</c>; the two must agree, or every favorite would be quarantined.
+    /// </summary>
+    [Fact]
+    public async Task FoodFavoriteIdsAreDerivedAsDomainDoes()
+    {
+        Assert.SkipUnless(ConnectionString is { Length: > 0 }, $"Set {EnvironmentVariable} to run the database tests.");
+
+        var random = new Random(20261229);
+        var pairs = Enumerable.Range(0, 50).Select(_ => (Profile: RandomGuid(random), Target: RandomGuid(random))).ToList();
+
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            select private.food_favorite_id(c.profile, c.target, null, null), private.food_favorite_id(c.profile, null, c.target, null),
+              private.food_favorite_id(c.profile, null, null, c.target)
+            from unnest($1::uuid[], $2::uuid[]) with ordinality as c (profile, target, n)
+            order by c.n
+            """,
+            connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = pairs.Select(p => p.Profile).ToArray() });
+        command.Parameters.Add(new NpgsqlParameter { Value = pairs.Select(p => p.Target).ToArray() });
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        foreach (var (profile, target) in pairs)
+        {
+            Assert.True(await reader.ReadAsync(Ct));
+            Assert.Equal(
+                (FoodFavorite.IdForFood(profile, target), FoodFavorite.IdForRecipe(profile, target), FoodFavorite.IdForSavedMeal(profile, target)),
+                (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2)));
+        }
+    }
+
     private static Guid RandomGuid(Random random)
     {
         var bytes = new byte[16];

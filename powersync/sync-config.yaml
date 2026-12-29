@@ -41,6 +41,9 @@ streams:
       - SELECT * FROM nutrition_targets WHERE profile_id IN my_profiles
       - SELECT * FROM saved_meals WHERE profile_id IN my_profiles
       - SELECT * FROM saved_meal_items WHERE profile_id IN my_profiles
+      - SELECT * FROM food_favorites WHERE profile_id IN my_profiles
+      - SELECT * FROM water_entries WHERE profile_id IN my_profiles
+      - SELECT * FROM water_targets WHERE profile_id IN my_profiles
 
   # H tables for every household the user belongs to.
   household:

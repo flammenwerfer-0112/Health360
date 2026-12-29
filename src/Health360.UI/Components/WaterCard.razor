@@ -1,0 +1,344 @@
+@* Water drunk on the day shown: the total in the user's volume unit, against the daily target if one is set, one-tap amounts, any other amount, and the day's
+   entries as entered. It counts only what is logged here, not the water in foods or other drinks. *@
+@using System.Globalization
+@using Health360.Contracts.Body
+@using Health360.Domain.Units
+@implements IDisposable
+@inject FoodService Foods
+@inject ProfileService Profiles
+@inject ILogger<WaterCard> Logger
+
+<section class="card" aria-labelledby="water-title" id="water">
+    <h2 id="water-title">Water</h2>
+    @if (error is not null)
+    {
+        <p class="error" role="alert">@error</p>
+    }
+    @if (readFailed)
+    {
+        <p class="muted">Water for this day couldn't be read on this device.</p>
+    }
+    else if (entries is null)
+    {
+        <p class="muted" role="status">Loading water</p>
+    }
+    else
+    {
+        <p role="status" id="water-total">@TotalText()</p>
+        @if (target is not null && !IsToday)
+        {
+            <p class="muted small">Compared with your current target.</p>
+        }
+        @if (entries.Count > 0)
+        {
+            <ul class="measurement-list" id="water-entries">
+                @foreach (var entry in entries)
+                {
+                    <li class="measurement" @key="entry.Id">
+                        <span>@EntryText(entry)</span>
+                        @if (confirmDelete == entry.Id)
+                        {
+                            <div class="confirm" role="alertdialog" aria-labelledby="@($"water-confirm-{entry.Id}")">
+                                <p id="@($"water-confirm-{entry.Id}")">Delete @EntryText(entry) of water?</p>
+                                <div class="inline">
+                                    <button type="button" class="danger" disabled="@busy" @onclick="() => DeleteAsync(entry.Id)">Delete</button>
+                                    <button type="button" class="secondary" disabled="@busy" @onclick="() => confirmDelete = null">Keep</button>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <button type="button" class="secondary" aria-label="@($"Delete {EntryText(entry)} of water")" @onclick="() => confirmDelete = entry.Id">Delete</button>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    }
+    <div class="inline" role="group" aria-label="Add water">
+        @foreach (var volume in QuickVolumes)
+        {
+            <button type="button" class="secondary" disabled="@busy" data-water="@volume.ToString(CultureInfo.InvariantCulture)" @onclick="() => AddAsync(volume, PreferredUnit)">Add @VolumeText(volume, PreferredUnit)</button>
+        }
+    </div>
+    <form class="form" id="water-form" @onsubmit="AddTypedAsync" @onsubmit:preventDefault>
+        <div class="field">
+            <label for="water-amount">Another amount</label>
+            <div class="inline">
+                <input id="water-amount" inputmode="decimal" @bind="amount" @bind:event="oninput" />
+                <select id="water-unit" aria-label="Water unit" @bind="Unit">
+                    @foreach (var option in WaterLog.Units)
+                    {
+                        <option value="@option">@FoodLabels.UnitName(option)</option>
+                    }
+                </select>
+                <button type="submit" class="secondary" id="add-water" disabled="@busy">Add water</button>
+            </div>
+        </div>
+    </form>
+    @if (targetState == Loaded.Failed)
+    {
+        <p class="muted small">Your water target couldn't be read on this device.</p>
+    }
+    else if (editingTarget)
+    {
+        <form class="form" id="water-target-form" @onsubmit="SaveTargetAsync" @onsubmit:preventDefault>
+            <div class="field">
+                <label for="water-target-amount">Daily target</label>
+                <div class="inline">
+                    <input id="water-target-amount" inputmode="decimal" @bind="targetAmount" @bind:event="oninput" />
+                    <select id="water-target-unit" aria-label="Water target unit" @bind="targetUnit">
+                        @foreach (var option in WaterLog.Units)
+                        {
+                            <option value="@option">@FoodLabels.UnitName(option)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="inline">
+                <button type="submit" class="primary" id="save-water-target" disabled="@busy">Save target</button>
+                @if (target is not null)
+                {
+                    <button type="button" class="secondary" id="remove-water-target" disabled="@busy" @onclick="RemoveTargetAsync">Remove target</button>
+                }
+                <button type="button" class="secondary" @onclick="() => editingTarget = false">Cancel</button>
+            </div>
+        </form>
+    }
+    else if (targetState == Loaded.Yes)
+    {
+        <button type="button" class="secondary" id="set-water-target" @onclick="StartTarget">@(target is null ? "Set a daily target" : "Change target")</button>
+    }
+    <p class="muted small">Counts only the water you log here, not the water in food or other drinks.</p>
+</section>
+
+@code {
+    // Exception types only: never the amounts. (The logging source generator can't see Razor's generated class.)
+    private static readonly Action<ILogger, string, Exception?> LogReadFailed =
+        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(1, "WaterReadFailed"), "The day's water couldn't be read: {Error}");
+
+    private static readonly Action<ILogger, string, Exception?> LogSaveFailed =
+        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(2, "WaterSaveFailed"), "Water couldn't be saved: {Error}");
+
+    /// <summary>The day shown.</summary>
+    [Parameter, EditorRequired]
+    public DateOnly Date { get; set; }
+
+    [Parameter]
+    public bool IsToday { get; set; } = true;
+
+    /// <summary>The day's entries each time they are read, for copying the day with its water.</summary>
+    [Parameter]
+    public EventCallback<IReadOnlyList<WaterEntryRow>> OnEntries { get; set; }
+
+    private enum Loaded { No, Yes, Failed }
+
+    // The profile's daily target, or null when none is set; the form for it while open.
+    private WaterTargetRow? target;
+    private Loaded targetState;
+    private bool editingTarget;
+    private string targetAmount = "", targetUnit = "ml";
+
+    // Null while the day loads.
+    private List<WaterEntryRow>? entries;
+    private bool readFailed, busy;
+    private string? error, confirmDelete, chosenUnit;
+    private string amount = "";
+    private (DateOnly Date, string? Profile)? watching;
+    private CancellationTokenSource? watch;
+
+    // Bumped whenever another day or profile is followed, so work started for an earlier one doesn't land on it.
+    private int generation;
+
+    private string PreferredUnit => UnitPrefOptions.Volume.ToCode(Foods.UnitPrefs.Volume);
+
+    /// <summary>The unit picked for another amount, or the preferred one until one is picked.</summary>
+    private string Unit
+    {
+        get => chosenUnit ?? PreferredUnit;
+        set => chosenUnit = value;
+    }
+
+    /// <summary>A glass and a bottle or so, round in the unit they are shown in.</summary>
+    private IReadOnlyList<double> QuickVolumes => Foods.UnitPrefs.Volume switch
+    {
+        VolumeUnit.FluidOunce => [8, 16],
+        VolumeUnit.Cup => [1, 2],
+        _ => [250, 500],
+    };
+
+    protected override void OnInitialized() => Profiles.Changed += ProfileChanged;
+
+    protected override void OnParametersSet() => Follow();
+
+    private void ProfileChanged() => _ = InvokeAsync(() =>
+    {
+        Follow();
+        StateHasChanged();
+    });
+
+    private void Follow()
+    {
+        var wanted = (Date, Foods.ProfileId);
+        if (wanted == watching) return;
+
+        watch?.Cancel();
+        watch?.Dispose();
+        watch = null;
+        generation++;
+        if (watching?.Profile != wanted.ProfileId)
+        {
+            amount = "";
+            chosenUnit = null;
+            target = null;
+            targetState = Loaded.No;
+            editingTarget = false;
+        }
+
+        watching = wanted;
+        entries = null;
+        readFailed = false;
+        error = confirmDelete = null;
+        if (wanted.ProfileId is null) return;
+
+        var started = generation;
+        watch = new CancellationTokenSource();
+        Watch(Foods.WatchWater(wanted.Date, watch.Token), watch.Token, rows =>
+        {
+            entries = rows;
+            return OnEntries.InvokeAsync(rows);
+        }, () => readFailed = true);
+        // Read again with each day: it is one small row, and this keeps the two watches' lifetimes the same.
+        Watch(Foods.WatchWaterTarget(watch.Token), watch.Token, rows =>
+        {
+            target = rows.Count == 1 ? rows[0] : null;
+            targetState = Loaded.Yes;
+            return Task.CompletedTask;
+        }, () => targetState = Loaded.Failed);
+
+        void Watch<T>(IAsyncEnumerable<List<T>> source, CancellationToken token, Func<List<T>, Task> show, Action fail) => _ = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var rows in source)
+                {
+                    await InvokeAsync(async () =>
+                    {
+                        if (token.IsCancellationRequested || started != generation) return;
+                        await show(rows);
+                        StateHasChanged();
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception e) when (e is not ObjectDisposedException)
+            {
+                LogReadFailed(Logger, e.GetType().Name, null);
+                await InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested || started != generation) return;
+                    fail();
+                    StateHasChanged();
+                });
+            }
+        }, CancellationToken.None);
+    }
+
+    private void StartTarget()
+    {
+        error = null;
+        editingTarget = true;
+        targetAmount = target?.Volume.ToString("0.##########", CultureInfo.CurrentCulture) ?? "";
+        targetUnit = target?.VolumeUnit ?? PreferredUnit;
+    }
+
+    private Task SaveTargetAsync() => RunAsync(async () =>
+    {
+        var started = generation;
+        await Foods.SaveWaterTargetAsync(NumberText.Parse(targetAmount) ?? throw new ArgumentException("Enter the target as a number."), targetUnit);
+        if (started == generation) editingTarget = false;
+    });
+
+    private Task RemoveTargetAsync() => RunAsync(async () =>
+    {
+        var started = generation;
+        await Foods.DeleteWaterTargetAsync();
+        if (started == generation) editingTarget = false;
+    });
+
+    private Task AddTypedAsync() => RunAsync(async () =>
+    {
+        var started = generation;
+        var typed = amount;
+        await Foods.AddWaterAsync(Date, NumberText.Parse(typed) ?? throw new ArgumentException("Enter the amount as a number."), Unit);
+        if (started == generation && amount == typed) amount = "";
+    });
+
+    private Task AddAsync(double volume, string unit) => RunAsync(() => Foods.AddWaterAsync(Date, volume, unit));
+
+    private Task DeleteAsync(string id) => RunAsync(async () =>
+    {
+        await Foods.DeleteWaterAsync(id);
+        if (confirmDelete == id) confirmDelete = null;
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        // The parent follows a new profile a moment before or after this card does; nothing is written in between.
+        if (busy || watching is not { Profile: { } profile } || profile != Foods.ProfileId) return;
+        busy = true;
+        error = null;
+        var started = generation;
+        try
+        {
+            await action();
+        }
+        catch (ArgumentException e)
+        {
+            if (started == generation) error = e.Message;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            LogSaveFailed(Logger, e.GetType().Name, null);
+            if (started == generation) error = "Couldn't save on this device. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private string TotalText()
+    {
+        var total = entries!.Sum(e => e.VolumeMl);
+        if (target is null) return entries!.Count == 0 ? "None logged on this day yet." : InPreferred(total);
+        // Compared to what a total shows, so a sum of fl oz a rounding error short of the target still reaches it.
+        var left = Rounding.RoundTo(UnitCodes.Convert(target.VolumeMl - total, "ml", PreferredUnit)!.Value, Decimals(PreferredUnit));
+        return $"{InPreferred(total)} of {InPreferred(target.VolumeMl)} · {(left > 0 ? VolumeText(left, PreferredUnit) + " left" : "target reached")}";
+    }
+
+    private string InPreferred(double ml) => VolumeText(UnitCodes.Convert(ml, "ml", PreferredUnit)!.Value, PreferredUnit);
+
+    private static int Decimals(string unit) => unit switch { "ml" => 0, "fl_oz" => 1, _ => 2 };
+
+    private static string VolumeText(double volume, string unit)
+    {
+        return WithUnit(Rounding.RoundTo(volume, Decimals(unit)).ToString("#,0.##", CultureInfo.CurrentCulture), unit);
+    }
+
+    // As entered, never rounded to the total's precision.
+    private static string EntryText(WaterEntryRow entry) =>
+        WithUnit(entry.Volume.ToString("#,0.##########", CultureInfo.CurrentCulture), entry.VolumeUnit);
+
+    private static string WithUnit(string number, string unit) =>
+        $"{number} {(unit == "cup" && number == "1" ? "cup" : FoodLabels.UnitName(unit))}";
+
+    public void Dispose()
+    {
+        Profiles.Changed -= ProfileChanged;
+        watch?.Cancel();
+        watch?.Dispose();
+    }
+}
