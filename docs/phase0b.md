@@ -229,7 +229,7 @@ Against the local stack (`supabase start`, then `docker compose -f powersync/doc
 dotnet build src/Health360.Maui -t:Run -f net11.0-android -p:AndroidSdkDirectory=$HOME/android-sdk -p:Health360SupabaseApiKey=<publishable key>
 ```
 
-On Windows, build the Windows target instead (no Android SDK needed), then start the app. For the Windows target, `-t:Run` only launches the app and doesn't build it, so a first build with `-t:Run` fails with exit code 3 (the app doesn't exist yet). The key is baked in per build, so an app built without it, including one started from Visual Studio, shows "This build isn't connected to a server yet". To run from Visual Studio, set `Health360SupabaseApiKey` as an environment variable and start Visual Studio from that shell.
+On Windows, build the Windows target instead (no Android SDK needed), then start the app. For the Windows target, `-t:Run` only launches the app and doesn't build it, so a first build with `-t:Run` fails with exit code 3 (the app doesn't exist yet). The key is baked in per build, so an app built without it shows "This build isn't connected to a server yet". For Visual Studio, see [Running from Visual Studio](#running-from-visual-studio).
 
 ```sh
 dotnet build src/Health360.Maui -f net11.0-windows10.0.19041.0 -p:Health360SupabaseApiKey=<publishable key>
@@ -243,6 +243,35 @@ The sign-in code arrives in the local mail catcher (Mailpit, http://127.0.0.1:54
 Online barcode lookup calls the API (`Health360.Server`) at `Health360ApiUrl`, which defaults to `http://127.0.0.1:5080`, where `dotnet run --project src/Health360.Server` listens. Without the API running, lookup still searches the household's foods and reports Open Food Facts and USDA as unreachable. Set `Health360ApiUrl` for a deployed API.
 
 The app sends tokens to all three addresses, so each must be `https://`, or `http://` to this machine (`localhost`, `127.0.0.1`, `[::1]`). The build fails with `H360001` otherwise (`src/Health360.Maui/EndpointCheck.targets`), on Windows as well as Android. If an address gets through anyway, the app treats the build as not connected and sends nothing (`EndpointPolicy`). To reach a server on another machine without HTTPS, tunnel it to localhost (for example `ssh -L 5080:localhost:5080 <host>`).
+
+### Running from Visual Studio
+
+Visual Studio builds don't get the `-p:` properties above. Put them in `src/Health360.Maui/Health360.Maui.csproj.user`, which MSBuild imports on its own and Git ignores:
+
+1. Close Visual Studio, so it doesn't overwrite the edit. It keeps its own settings, such as the selected device, in the same file.
+2. Add a separate `PropertyGroup` with the publishable key that `supabase status` prints, never the service-role key. If the file doesn't exist, create it with just this:
+
+   ```xml
+   <Project>
+     <PropertyGroup>
+       <Health360SupabaseApiKey>your publishable key</Health360SupabaseApiKey>
+     </PropertyGroup>
+   </Project>
+   ```
+
+   In an existing file, add only the `PropertyGroup`, inside its `Project` element. For servers other than the local stack, set `Health360SupabaseUrl`, `Health360PowerSyncUrl` and `Health360ApiUrl` there too.
+3. Open `Health360.slnx`, set `Health360.Maui` as the startup project and rebuild it. Rebuild after every change to these values, because they are baked in.
+4. Choose the target beside the Run button (Windows Machine, an emulator, or a phone under Android Local Devices) and press F5.
+
+A physical phone needs USB debugging on. The app reaches the local stack there at `127.0.0.1`, which is the phone itself, so forward the ports to the computer. In Visual Studio, open Tools > Android > Android Adb Command Prompt and run:
+
+```sh
+adb reverse tcp:54321 tcp:54321
+adb reverse tcp:8080 tcp:8080
+adb reverse tcp:5080 tcp:5080
+```
+
+They forward Supabase, PowerSync and the API. Run them again after the phone reconnects or restarts; they work over USB and wireless debugging. With more than one device connected, name it: `adb -s <device> reverse ...`, as listed by `adb devices`. The emulator and Windows don't need this.
 
 ## CI
 
