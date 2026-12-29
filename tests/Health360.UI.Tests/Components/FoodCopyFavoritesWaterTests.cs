@@ -123,6 +123,93 @@ public sealed class FoodCopyFavoritesWaterTests : AppTestContext
     }
 
     [Fact]
+    public async Task A_day_is_copied_with_its_water_even_when_it_has_no_food()
+    {
+        var cut = await FoodAsync("{\"volume\":\"ml\"}");
+        Assert.Empty(cut.FindAll("#copy-day"));
+        await ClickAsync(cut, "[data-water='250']");
+        cut.WaitForAssertion(() => cut.Find("#copy-day"), Wait);
+        await ClickAsync(cut, "#copy-day");
+        await SubmitAsync(cut, "#copy");
+        cut.WaitForAssertion(() => Assert.Contains("Copied 1 drink of water to", cut.Markup, StringComparison.Ordinal), Wait);
+
+        await QuickAddAsync(cut, "breakfast", "Toast", "200");
+        await ClickAsync(cut, "#copy-day");
+        cut.WaitForAssertion(() => Assert.Contains("Copy 1 entry and 1 drink of water to", cut.Find("#copy-form").TextContent, StringComparison.Ordinal), Wait);
+        await SubmitAsync(cut, "#copy");
+        cut.WaitForAssertion(() => Assert.Contains("Copied 1 entry and 1 drink of water to", cut.Markup, StringComparison.Ordinal), Wait);
+
+        await ClickAsync(cut, "#food-next");
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal("500 ml", cut.Find("#water-total").TextContent);
+            Assert.Contains("Toast", cut.Find("[aria-labelledby=meal-breakfast-title]").TextContent, StringComparison.Ordinal);
+        }, Wait);
+    }
+
+    [Fact]
+    public async Task A_saved_meal_is_marked_listed_with_the_favorites_and_logged_from_there()
+    {
+        var cut = await FoodAsync();
+        await QuickAddAsync(cut, "breakfast", "Toast", "200");
+        await ClickAsync(cut, "#save-meal-breakfast");
+        await SubmitAsync(cut, "#save-meal");
+        cut.WaitForAssertion(() => cut.Find("#saved-meal-results"), Wait);
+
+        await ClickAsync(cut, "button[aria-label='Add saved meal Breakfast to favorites']");
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("1 item · 200 kcal", cut.Find("#favorite-results").TextContent, StringComparison.Ordinal);
+            Assert.Empty(cut.FindAll("#saved-meal-results"));
+        }, Wait);
+        await ClickAsync(cut, "#favorite-results button[aria-label='Log saved meal Breakfast']");
+        cut.WaitForAssertion(() => Assert.Contains("Logged Breakfast in", cut.Markup, StringComparison.Ordinal), Wait);
+        Assert.Equal(2, (await FoodLog.DayAsync(App.Database.Db, ProfileId, Today)).Count);
+
+        await ClickAsync(cut, "button[aria-label='Remove saved meal Breakfast from favorites']");
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Empty(cut.FindAll("#favorite-results"));
+            cut.Find("#saved-meal-results");
+        }, Wait);
+    }
+
+    [Fact]
+    public async Task A_daily_water_target_is_set_compared_changed_and_removed()
+    {
+        var cut = await FoodAsync("{\"volume\":\"fl_oz\"}");
+        cut.WaitForAssertion(() => Assert.Equal("Set a daily target", cut.Find("#set-water-target").TextContent), Wait);
+        await ClickAsync(cut, "#set-water-target");
+        await SubmitAsync(cut, "#save-water-target");
+        cut.WaitForAssertion(() => Assert.Contains("Enter the target as a number.", cut.Find("#water [role=alert]").TextContent, StringComparison.Ordinal), Wait);
+        await TypeAsync(cut, "#water-target-amount", "24");
+        await SubmitAsync(cut, "#save-water-target");
+        cut.WaitForAssertion(() => Assert.Equal("0 fl oz of 24 fl oz · 24 fl oz left", cut.Find("#water-total").TextContent), Wait);
+        Assert.Empty(cut.FindAll("#water-target-form"));
+
+        await ClickAsync(cut, "[data-water='8']");
+        cut.WaitForAssertion(() => Assert.Equal("8 fl oz of 24 fl oz · 16 fl oz left", cut.Find("#water-total").TextContent), Wait);
+        await ClickAsync(cut, "[data-water='16']");
+        cut.WaitForAssertion(() => Assert.Equal("24 fl oz of 24 fl oz · target reached", cut.Find("#water-total").TextContent), Wait);
+
+        // The form opens on the target as entered; another day is compared with the same one, and says so.
+        await ClickAsync(cut, "#set-water-target");
+        cut.WaitForAssertion(() => Assert.Equal("24", cut.Find("#water-target-amount").GetAttribute("value")), Wait);
+        await ChangeAsync(cut, "#water-target-unit", "l");
+        await TypeAsync(cut, "#water-target-amount", "2");
+        await SubmitAsync(cut, "#save-water-target");
+        cut.WaitForAssertion(() => Assert.Contains("of 67.6 fl oz", cut.Find("#water-total").TextContent, StringComparison.Ordinal), Wait);
+        await ClickAsync(cut, "#food-previous");
+        cut.WaitForAssertion(() => Assert.Contains("0 fl oz of 67.6 fl oz", cut.Find("#water-total").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Contains("Compared with your current target.", cut.Find("#water").TextContent, StringComparison.Ordinal);
+
+        await ClickAsync(cut, "#set-water-target");
+        await ClickAsync(cut, "#remove-water-target");
+        cut.WaitForAssertion(() => Assert.Contains("None logged", cut.Find("#water-total").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Null(await WaterTargetStore.GetAsync(App.Database.Db, ProfileId));
+    }
+
+    [Fact]
     public async Task A_favorite_synced_from_another_device_appears()
     {
         var cut = await FoodAsync();

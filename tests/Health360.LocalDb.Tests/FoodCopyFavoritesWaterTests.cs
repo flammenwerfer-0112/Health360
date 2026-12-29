@@ -145,6 +145,85 @@ public sealed class FoodCopyFavoritesWaterTests
     }
 
     [Fact]
+    public async Task A_copied_day_brings_its_water_in_order_and_all_or_nothing()
+    {
+        await using var t = await OpenAsync();
+        var coffee = await CoffeeAsync(t);
+        string[] water = [await WaterLog.AddAsync(t.Db, Profile, Day, 8, "fl_oz", clock), await WaterLog.AddAsync(t.Db, Profile, Day, 0.5, "l", clock)];
+        var theirs = await WaterLog.AddAsync(t.Db, Other, Day, 1, "l", clock);
+        var tomorrow = Day.AddDays(1);
+        await WaterLog.AddAsync(t.Db, Profile, tomorrow, 1, "cup", clock);
+        await UploadAsync(t);
+
+        // Someone else's water fails the whole copy, the food before it included.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => FoodLog.CopyDayAsync(t.Db, Profile, [coffee], [theirs], tomorrow, clock));
+        await Assert.ThrowsAsync<ArgumentException>(() => FoodLog.CopyDayAsync(t.Db, Profile, [], water, Day, clock));
+        await Assert.ThrowsAsync<ArgumentException>(() => FoodLog.CopyDayAsync(t.Db, Profile, [], [], tomorrow, clock));
+        Assert.Empty(await FoodLog.DayAsync(t.Db, Profile, tomorrow));
+        Assert.Single(await WaterLog.DayAsync(t.Db, Profile, tomorrow));
+
+        await FoodLog.CopyDayAsync(t.Db, Profile, [coffee], water, tomorrow, clock);
+        Assert.Equal("Coffee", Assert.Single(await FoodLog.DayAsync(t.Db, Profile, tomorrow)).Name);
+        Assert.Equal([(1.0, "cup"), (8.0, "fl_oz"), (0.5, "l")], (await WaterLog.DayAsync(t.Db, Profile, tomorrow)).Select(e => (e.Volume, e.VolumeUnit)));
+        Assert.Equal(water, (await WaterLog.DayAsync(t.Db, Profile, Day)).Select(e => e.Id));
+        Assert.Equal(["food_log_entries", "water_entries", "water_entries"], (await UploadAsync(t)).Select(w => w.Table));
+
+        // A day with only water can be copied too.
+        await FoodLog.CopyDayAsync(t.Db, Profile, [], water, Day.AddDays(2), clock);
+        Assert.Equal(2, (await WaterLog.DayAsync(t.Db, Profile, Day.AddDays(2))).Count);
+    }
+
+    [Fact]
+    public async Task A_saved_meal_is_a_favorite_until_it_is_unmarked_or_deleted()
+    {
+        await using var t = await OpenAsync();
+        string[] entries = [await CoffeeAsync(t), await CoffeeAsync(t)];
+        var meal = await SavedMeals.SaveAsync(t.Db, Profile, "Two coffees", entries, clock);
+        await UploadAsync(t);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => FoodFavorites.SetSavedMealAsync(t.Db, Other, meal, true, clock));
+        await FoodFavorites.SetSavedMealAsync(t.Db, Profile, meal, true, clock);
+        var favorite = Assert.Single(await FoodFavorites.SavedMealsAsync(t.Db, Profile));
+        Assert.Equal((meal, "Two coffees", true, 10.0), (favorite.Meal.Id, favorite.Meal.Name, favorite.Complete, favorite.Total().Amounts.Values["energy"]));
+        var put = Assert.Single(await UploadAsync(t));
+        Assert.Equal(("food_favorites", "PUT", FoodFavorite.IdForSavedMeal(Guid.Parse(Profile), Guid.Parse(meal)).ToString("D"), meal),
+            (put.Table, put.Op, put.Id, put.Data!["saved_meal_id"]!.GetValue<string>()));
+
+        await FoodFavorites.SetSavedMealAsync(t.Db, Profile, meal, false, clock);
+        Assert.Empty(await FoodFavorites.SavedMealsAsync(t.Db, Profile));
+
+        // Deleting the meal takes its mark with it.
+        await FoodFavorites.SetSavedMealAsync(t.Db, Profile, meal, true, clock);
+        await UploadAsync(t);
+        await SavedMeals.DeleteAsync(t.Db, Profile, meal);
+        Assert.Contains(await UploadAsync(t), w => w is { Table: "food_favorites", Op: "DELETE" });
+    }
+
+    [Fact]
+    public async Task A_water_target_is_one_row_replaced_whole_and_removed()
+    {
+        await using var t = await OpenAsync();
+        Assert.Equal("c6705d88-096c-870c-907f-ee5e011db941", WaterTargetStore.IdFor("0190a0b0-0000-7000-8000-000000000001"));
+        Assert.Null(await WaterTargetStore.GetAsync(t.Db, Profile));
+
+        await WaterTargetStore.SaveAsync(t.Db, Profile, 64, "fl_oz", clock);
+        await WaterTargetStore.SaveAsync(t.Db, Profile, 2.5, "l", clock);
+        var target = (await WaterTargetStore.GetAsync(t.Db, Profile))!;
+        Assert.Equal((2.5, "l", 2500.0), (target.Volume, target.VolumeUnit, target.VolumeMl));
+        Assert.Null(await WaterTargetStore.GetAsync(t.Db, Other));
+        // Whole-row PUTs, never a PATCH that would fail once another device had removed the target.
+        Assert.All(await UploadAsync(t), w => Assert.Equal(("water_targets", "PUT", WaterTargetStore.IdFor(Profile)), (w.Table, w.Op, w.Id)));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => WaterTargetStore.SaveAsync(t.Db, Profile, 0, "l", clock));
+        await Assert.ThrowsAsync<ArgumentException>(() => WaterTargetStore.SaveAsync(t.Db, Profile, 64, "l", clock));
+        await Assert.ThrowsAsync<ArgumentException>(() => WaterTargetStore.SaveAsync(t.Db, Profile, 2, "kg", clock));
+        Assert.Equal(2.5, (await WaterTargetStore.GetAsync(t.Db, Profile))!.Volume);
+
+        await WaterTargetStore.DeleteAsync(t.Db, Profile);
+        Assert.Null(await WaterTargetStore.GetAsync(t.Db, Profile));
+    }
+
+    [Fact]
     public async Task A_favorite_whose_food_is_gone_is_not_listed_and_a_missing_food_cannot_be_marked()
     {
         await using var t = await OpenAsync();

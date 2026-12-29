@@ -363,8 +363,24 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         Assert.Empty(await FailedAsync(A1, favorite));
         Assert.Empty(await FailedAsync(A2, favorite));
         Assert.Empty(await FailedAsync(A1, water));
+        // SyncedAsync sees a row as downloaded; it shows in its table a moment later.
+        await Wait.ForAsync(() => WaterLog.DayAsync(A2.Db, profile, day), rows => rows.Count == 1);
         var entry = Assert.Single(await WaterLog.DayAsync(A2.Db, profile, day));
         Assert.Equal((8.0, "fl_oz", 8 * 29.5735295625), (entry.Volume, entry.VolumeUnit, entry.VolumeMl));
+
+        // Each device sets a water target while A2 is offline: one row, and the last upload wins on both.
+        var target = WaterTargetStore.IdFor(profile);
+        await A2.DisconnectAsync();
+        await WaterTargetStore.SaveAsync(A2.Db, profile, 64, "fl_oz", TimeProvider.System);
+        await WaterTargetStore.SaveAsync(A1.Db, profile, 2, "l", TimeProvider.System);
+        await A1.DrainAsync();
+        await A2.ConnectAsync();
+        await A2.DrainAsync();
+        foreach (var device in new[] { A1, A2 })
+        {
+            await Wait.ForAsync(() => WaterTargetStore.GetAsync(device.Db, profile), t => t is { Volume: 64, VolumeUnit: "fl_oz" });
+            Assert.Empty(await FailedAsync(device, target));
+        }
 
         // Removed on one device it goes from the other, and its derived id can be used again.
         await FoodFavorites.SetFoodAsync(A2.Db, profile, food, false, TimeProvider.System);
@@ -379,7 +395,8 @@ public sealed class TwoClientSyncTests(SyncFixture fx) : IClassFixture<SyncFixtu
         await B.SyncedAsync("measurements", marker);
         Assert.Empty(await IdsAsync(B, "SELECT id AS Id FROM food_favorites"));
         Assert.Empty(await IdsAsync(B, "SELECT id AS Id FROM water_entries"));
-        Assert.Empty(await IdsAsync(B, "SELECT row_id AS Id FROM ps_oplog WHERE row_id IN (?, ?)", favorite, water));
+        Assert.Empty(await IdsAsync(B, "SELECT id AS Id FROM water_targets"));
+        Assert.Empty(await IdsAsync(B, "SELECT row_id AS Id FROM ps_oplog WHERE row_id IN (?, ?, ?)", favorite, water, target));
     }
 
     [Fact]

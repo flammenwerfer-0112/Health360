@@ -57,6 +57,10 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
 
     public Task SetFavoriteRecipeAsync(string recipeId, bool favorite) => FoodFavorites.SetRecipeAsync(db, RequireProfile(), recipeId, favorite, clock);
 
+    public Task<IReadOnlyList<SavedMeal>> FavoriteSavedMealsAsync() => FoodFavorites.SavedMealsAsync(db, RequireProfile());
+
+    public Task SetFavoriteSavedMealAsync(string savedMealId, bool favorite) => FoodFavorites.SetSavedMealAsync(db, RequireProfile(), savedMealId, favorite, clock);
+
     /// <summary>The water logged on a day, now and after every change.</summary>
     public IAsyncEnumerable<List<WaterEntryRow>> WatchWater(DateOnly date, CancellationToken cancellationToken) =>
         WaterLog.WatchDay(db, RequireProfile(), date, cancellationToken);
@@ -65,6 +69,15 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
     public Task<string> AddWaterAsync(DateOnly date, double volume, string unit) => WaterLog.AddAsync(db, RequireProfile(), date, volume, unit, clock);
 
     public Task DeleteWaterAsync(string entryId) => WaterLog.DeleteAsync(db, RequireProfile(), entryId);
+
+    /// <summary>The profile's daily water target (empty when none is set), now and after every change.</summary>
+    public IAsyncEnumerable<List<WaterTargetRow>> WatchWaterTarget(CancellationToken cancellationToken) =>
+        WaterTargetStore.Watch(db, RequireProfile(), cancellationToken);
+
+    /// <summary>Sets the daily water target; throws <see cref="ArgumentException"/> for a volume that can't be stored.</summary>
+    public Task SaveWaterTargetAsync(double volume, string unit) => WaterTargetStore.SaveAsync(db, RequireProfile(), volume, unit, clock);
+
+    public Task DeleteWaterTargetAsync() => WaterTargetStore.DeleteAsync(db, RequireProfile());
 
     public Task<FoodRow?> FoodAsync(string id) => FoodLibrary.GetAsync(db, id);
 
@@ -93,9 +106,13 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
 
     public Task UpdateEntryAsync(string entryId, FoodLogEdit edit) => FoodLog.UpdateAsync(db, RequireProfile(), entryId, edit, clock);
 
-    /// <summary>Copies entries to a day, into one meal or, when <paramref name="meal"/> is null, each into its own (<see cref="FoodLog.CopyAsync"/>).</summary>
-    public Task<IReadOnlyList<string>> CopyEntriesAsync(IReadOnlyList<string> entryIds, DateOnly date, string? meal) =>
+    /// <summary>Copies entries to a day, into one meal (<see cref="FoodLog.CopyAsync"/>).</summary>
+    public Task CopyMealAsync(IReadOnlyList<string> entryIds, DateOnly date, string meal) =>
         FoodLog.CopyAsync(db, RequireProfile(), entryIds, date, meal, clock);
+
+    /// <summary>Copies a day's entries, each into its own meal, and its water to another day (<see cref="FoodLog.CopyDayAsync"/>).</summary>
+    public Task CopyDayAsync(IReadOnlyList<string> entryIds, IReadOnlyList<string> waterIds, DateOnly date) =>
+        FoodLog.CopyDayAsync(db, RequireProfile(), entryIds, waterIds, date, clock);
 
     public Task DeleteAsync(string entryId) => FoodLog.DeleteAsync(db, RequireProfile(), entryId);
 

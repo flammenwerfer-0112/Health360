@@ -62,6 +62,48 @@ public static class WaterLog
         ArgumentNullException.ThrowIfNull(db);
         ArgumentException.ThrowIfNullOrEmpty(profileId);
         ArgumentNullException.ThrowIfNull(clock);
+        var ml = ToMl(volume, unit, MaxMl, "That is more than 10 L in one entry. Check the amount and its unit.");
+        var id = ExerciseLibrary.NewId(clock);
+        var now = Timestamps.UtcNow(clock);
+        await db.Execute(
+            "INSERT INTO water_entries (id, profile_id, logged_at, local_date, volume, volume_unit, volume_ml, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [id, profileId, Timestamps.Utc(FoodLog.LoggedAtInstant(date, clock)), FoodLog.Day(date), volume, unit, ml, now, now]).ConfigureAwait(false);
+        return id;
+    }
+
+    /// <summary>
+    /// Copies the profile's water <paramref name="entryIds"/>, in that order, to <paramref name="date"/>, after any
+    /// already logged there. Part of copying a day (<see cref="FoodLog.CopyDayAsync"/>).
+    /// </summary>
+    internal static async Task CopyAsync(ITransaction tx, string profileId, IReadOnlyList<string> entryIds, DateOnly date, TimeProvider clock)
+    {
+        if (entryIds.Count == 0)
+        {
+            return;
+        }
+
+        var loggedAt = await FoodLog.NextLoggedAtAsync(tx, profileId, date, clock, "water_entries").ConfigureAwait(false);
+        var now = Timestamps.UtcNow(clock);
+        for (var i = 0; i < entryIds.Count; i++)
+        {
+            var from = await tx.GetOptional<DayOnly>("SELECT local_date AS LocalDate FROM water_entries WHERE id = ? AND profile_id = ?", [entryIds[i], profileId])
+                .ConfigureAwait(false) ?? throw new InvalidOperationException("Some of this water is no longer on this device.");
+            if (from.LocalDate == FoodLog.Day(date))
+            {
+                throw new ArgumentException("Choose another day to copy to.");
+            }
+
+            await tx.Execute(
+                "INSERT INTO water_entries (id, profile_id, logged_at, local_date, volume, volume_unit, volume_ml, created_at, updated_at) " +
+                "SELECT ?, profile_id, ?, ?, volume, volume_unit, volume_ml, ?, ? FROM water_entries WHERE id = ? AND profile_id = ?",
+                [ExerciseLibrary.NewId(clock), Timestamps.Utc(loggedAt.AddMilliseconds(i)), FoodLog.Day(date), now, now, entryIds[i], profileId]).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A volume as entered in ml, or an <see cref="ArgumentException"/> saying why it can't be stored.</summary>
+    internal static double ToMl(double volume, string unit, double maxMl, string tooMuch)
+    {
         if (!Units.Contains(unit) || UnitCodes.Convert(volume, unit, "ml") is not { } ml)
         {
             throw new ArgumentException("Choose ml, L, fl oz or cups.");
@@ -72,18 +114,14 @@ public static class WaterLog
             throw new ArgumentException("Enter an amount more than 0.");
         }
 
-        if (ml > MaxMl)
-        {
-            throw new ArgumentException("That is more than 10 L in one entry. Check the amount and its unit.");
-        }
+        return ml <= maxMl ? ml : throw new ArgumentException(tooMuch);
+    }
 
-        var id = ExerciseLibrary.NewId(clock);
-        var now = Timestamps.UtcNow(clock);
-        await db.Execute(
-            "INSERT INTO water_entries (id, profile_id, logged_at, local_date, volume, volume_unit, volume_ml, created_at, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [id, profileId, Timestamps.Utc(FoodLog.LoggedAtInstant(date, clock)), FoodLog.Day(date), volume, unit, ml, now, now]).ConfigureAwait(false);
-        return id;
+    private sealed class DayOnly : IFromRow<DayOnly>
+    {
+        public string LocalDate { get; set; } = "";
+
+        public static DayOnly FromRow(IQueryRow row) => new() { LocalDate = row.GetStringOr("LocalDate", "") };
     }
 
     public static Task DeleteAsync(IPowerSyncDatabase db, string profileId, string id)

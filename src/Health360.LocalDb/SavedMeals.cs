@@ -118,6 +118,8 @@ public static class SavedMeals
     /// <summary>The most items one saved meal holds.</summary>
     public const int MaxItems = 50;
 
+    internal const string MealColumns = "id AS Id, name AS Name, coalesce(item_count, 0) AS ItemCount";
+
     private const string ItemColumns =
         "i.id AS Id, i.saved_meal_id AS SavedMealId, coalesce(i.position, 0) AS Position, i.name AS Name, i.brand AS Brand, " +
         "i.quantity AS Quantity, i.quantity_unit AS QuantityUnit, i.portion_name AS PortionName, i.energy AS Energy, i.protein AS Protein, " +
@@ -137,7 +139,7 @@ public static class SavedMeals
             return [];
         }
 
-        var sql = new System.Text.StringBuilder("SELECT id AS Id, name AS Name, coalesce(item_count, 0) AS ItemCount FROM saved_meals WHERE profile_id = ? ");
+        var sql = new System.Text.StringBuilder($"SELECT {MealColumns} FROM saved_meals WHERE profile_id = ? ");
         var parameters = new List<object?> { profileId };
         foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -148,6 +150,12 @@ public static class SavedMeals
         sql.Append("ORDER BY name COLLATE NOCASE, id LIMIT ?");
         parameters.Add(limit);
         var meals = await db.GetAll<SavedMealRow>(sql.ToString(), [.. parameters]).ConfigureAwait(false);
+        return await WithItemsAsync(db, profileId, meals).ConfigureAwait(false);
+    }
+
+    /// <summary>The meals, in the order given, each with its items on this device in order.</summary>
+    internal static async Task<IReadOnlyList<SavedMeal>> WithItemsAsync(IPowerSyncDatabase db, string profileId, List<SavedMealRow> meals)
+    {
         if (meals.Count == 0)
         {
             return [];
@@ -233,7 +241,7 @@ public static class SavedMeals
         await db.WriteTransaction(async tx =>
         {
             var saved = await tx.GetOptional<SavedMealRow>(
-                "SELECT id AS Id, name AS Name, coalesce(item_count, 0) AS ItemCount FROM saved_meals WHERE id = ? AND profile_id = ?",
+                $"SELECT {MealColumns} FROM saved_meals WHERE id = ? AND profile_id = ?",
                 [savedMealId, profileId]).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("That saved meal is no longer on this device.");
             var items = await tx.GetAll<WorkoutPlans.IdOnly>(
@@ -267,7 +275,7 @@ public static class SavedMeals
 
     /// <summary>
     /// Deletes a saved meal and its items. Entries already logged from it stay. The items are deleted here too, not
-    /// left to the server's cascade, so they leave this device at once.
+    /// left to the server's cascade, so they leave this device at once, and so is the profile's favorite mark on it.
     /// </summary>
     public static Task DeleteAsync(IPowerSyncDatabase db, string profileId, string savedMealId)
     {
@@ -275,6 +283,7 @@ public static class SavedMeals
         return db.WriteTransaction(async tx =>
         {
             await tx.Execute("DELETE FROM saved_meal_items WHERE saved_meal_id = ? AND profile_id = ?", [savedMealId, profileId]).ConfigureAwait(false);
+            await tx.Execute("DELETE FROM food_favorites WHERE saved_meal_id = ? AND profile_id = ?", [savedMealId, profileId]).ConfigureAwait(false);
             await tx.Execute("DELETE FROM saved_meals WHERE id = ? AND profile_id = ?", [savedMealId, profileId]).ConfigureAwait(false);
         });
     }

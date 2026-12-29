@@ -891,33 +891,62 @@ public static class FoodLog
             throw new ArgumentException("There is nothing to copy.");
         }
 
-        var ids = new List<string>();
+        return await db.WriteTransaction(tx => CopyEntriesAsync(tx, profileId, entryIds, date, meal, clock)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Copies a whole day: its entries <paramref name="entryIds"/>, each into its own meal as <see cref="CopyAsync"/>
+    /// does, and its water <paramref name="waterIds"/>, both in the order given. All are copied or none.
+    /// </summary>
+    /// <exception cref="ArgumentException">There is nothing to copy, or it is already on that day.</exception>
+    /// <exception cref="InvalidOperationException">An entry is no longer on this device.</exception>
+    public static async Task CopyDayAsync(
+        IPowerSyncDatabase db, string profileId, IReadOnlyList<string> entryIds, IReadOnlyList<string> waterIds, DateOnly date, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentException.ThrowIfNullOrEmpty(profileId);
+        ArgumentNullException.ThrowIfNull(entryIds);
+        ArgumentNullException.ThrowIfNull(waterIds);
+        ArgumentNullException.ThrowIfNull(clock);
+        if (entryIds.Count + waterIds.Count == 0)
+        {
+            throw new ArgumentException("There is nothing to copy.");
+        }
+
         await db.WriteTransaction(async tx =>
         {
-            var loggedAt = await NextLoggedAtAsync(tx, profileId, date, clock).ConfigureAwait(false);
-            var now = Timestamps.UtcNow(clock);
-            foreach (var entryId in entryIds)
-            {
-                var entry = await tx.GetOptional<FoodLogEntryRow>(EntrySelect + "WHERE id = ? AND profile_id = ?", [entryId, profileId]).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("Some of these entries are no longer on this device.");
-                var into = meal ?? entry.Meal;
-                if (entry.LocalDate == Day(date) && entry.Meal == into)
-                {
-                    throw new ArgumentException(meal is null ? "Choose another day to copy to." : "Choose another day or meal to copy to.");
-                }
-
-                var id = ExerciseLibrary.NewId(clock);
-                await tx.Execute(
-                    "INSERT INTO food_log_entries (id, profile_id, logged_at, local_date, meal, entry_method, food_id, recipe_id, name, brand, quantity, " +
-                    "quantity_unit, portion_name, basis, base_amount, energy, protein, carbohydrate, fat, nutrients, incomplete_nutrients, is_estimate, " +
-                    "created_at, updated_at) " +
-                    "SELECT ?, profile_id, ?, ?, ?, ?, food_id, recipe_id, name, brand, quantity, quantity_unit, portion_name, basis, base_amount, " +
-                    "energy, protein, carbohydrate, fat, coalesce(nutrients, '{}'), coalesce(incomplete_nutrients, '[]'), coalesce(is_estimate, 0), ?, ? " +
-                    "FROM food_log_entries WHERE id = ? AND profile_id = ?",
-                    [id, Timestamps.Utc(loggedAt.AddMilliseconds(ids.Count)), Day(date), into, CopyEntry, now, now, entryId, profileId]).ConfigureAwait(false);
-                ids.Add(id);
-            }
+            await CopyEntriesAsync(tx, profileId, entryIds, date, null, clock).ConfigureAwait(false);
+            await WaterLog.CopyAsync(tx, profileId, waterIds, date, clock).ConfigureAwait(false);
         }).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<string>> CopyEntriesAsync(
+        ITransaction tx, string profileId, IReadOnlyList<string> entryIds, DateOnly date, string? meal, TimeProvider clock)
+    {
+        var ids = new List<string>();
+        var loggedAt = await NextLoggedAtAsync(tx, profileId, date, clock).ConfigureAwait(false);
+        var now = Timestamps.UtcNow(clock);
+        foreach (var entryId in entryIds)
+        {
+            var entry = await tx.GetOptional<FoodLogEntryRow>(EntrySelect + "WHERE id = ? AND profile_id = ?", [entryId, profileId]).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Some of these entries are no longer on this device.");
+            var into = meal ?? entry.Meal;
+            if (entry.LocalDate == Day(date) && entry.Meal == into)
+            {
+                throw new ArgumentException(meal is null ? "Choose another day to copy to." : "Choose another day or meal to copy to.");
+            }
+
+            var id = ExerciseLibrary.NewId(clock);
+            await tx.Execute(
+                "INSERT INTO food_log_entries (id, profile_id, logged_at, local_date, meal, entry_method, food_id, recipe_id, name, brand, quantity, " +
+                "quantity_unit, portion_name, basis, base_amount, energy, protein, carbohydrate, fat, nutrients, incomplete_nutrients, is_estimate, " +
+                "created_at, updated_at) " +
+                "SELECT ?, profile_id, ?, ?, ?, ?, food_id, recipe_id, name, brand, quantity, quantity_unit, portion_name, basis, base_amount, " +
+                "energy, protein, carbohydrate, fat, coalesce(nutrients, '{}'), coalesce(incomplete_nutrients, '[]'), coalesce(is_estimate, 0), ?, ? " +
+                "FROM food_log_entries WHERE id = ? AND profile_id = ?",
+                [id, Timestamps.Utc(loggedAt.AddMilliseconds(ids.Count)), Day(date), into, CopyEntry, now, now, entryId, profileId]).ConfigureAwait(false);
+            ids.Add(id);
+        }
         return ids;
     }
 
@@ -926,11 +955,11 @@ public static class FoodLog
     /// millisecond apart, so the day lists them in their order. It is after everything already logged that day: on another
     /// day every logging starts at noon, so adding the same meal twice there would otherwise interleave the two.
     /// </summary>
-    internal static async Task<DateTimeOffset> NextLoggedAtAsync(ITransaction tx, string profileId, DateOnly date, TimeProvider clock)
+    internal static async Task<DateTimeOffset> NextLoggedAtAsync(ITransaction tx, string profileId, DateOnly date, TimeProvider clock, string table = "food_log_entries")
     {
         var loggedAt = LoggedAtInstant(date, clock);
         var latest = await tx.GetOptional<LoggedAtOnly>(
-            "SELECT logged_at AS LoggedAt FROM food_log_entries WHERE profile_id = ? AND local_date = ? " +
+            $"SELECT logged_at AS LoggedAt FROM {table} WHERE profile_id = ? AND local_date = ? " +
             $"ORDER BY {WorkoutLog.Instant("logged_at")} DESC LIMIT 1", [profileId, Day(date)]).ConfigureAwait(false);
         return latest?.LoggedAt is { } text
             && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var last)

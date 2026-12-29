@@ -292,7 +292,8 @@ public sealed class CanonicalUnitParityTests
         await using var connection = await OpenAsync();
         await using var command = new NpgsqlCommand(
             """
-            select private.food_favorite_id(c.profile, c.target, null), private.food_favorite_id(c.profile, null, c.target)
+            select private.food_favorite_id(c.profile, c.target, null, null), private.food_favorite_id(c.profile, null, c.target, null),
+              private.food_favorite_id(c.profile, null, null, c.target)
             from unnest($1::uuid[], $2::uuid[]) with ordinality as c (profile, target, n)
             order by c.n
             """,
@@ -303,7 +304,9 @@ public sealed class CanonicalUnitParityTests
         foreach (var (profile, target) in pairs)
         {
             Assert.True(await reader.ReadAsync(Ct));
-            Assert.Equal((FoodFavorite.IdForFood(profile, target), FoodFavorite.IdForRecipe(profile, target)), (reader.GetGuid(0), reader.GetGuid(1)));
+            Assert.Equal(
+                (FoodFavorite.IdForFood(profile, target), FoodFavorite.IdForRecipe(profile, target), FoodFavorite.IdForSavedMeal(profile, target)),
+                (reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2)));
         }
     }
 
