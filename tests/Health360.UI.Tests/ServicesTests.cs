@@ -38,6 +38,8 @@ public class ServicesTests
                 Assert.IsType<LocalAccount>(provider.GetRequiredService<ILocalAccount>());
                 // A host without a camera scanner gets one that is never offered.
                 Assert.False(provider.GetRequiredService<IBarcodeScanner>().IsAvailable);
+                // Nor an in-app label camera: a label photo then comes from the system camera.
+                Assert.False(provider.GetRequiredService<ILabelCamera>().IsAvailable);
                 Assert.NotNull(provider.GetRequiredService<PhotoUploader>());
 
                 // Stop and await the background workers before closing, so nothing still touches the files.

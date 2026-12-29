@@ -181,6 +181,11 @@ classDiagram
         <<interface>>
         +ScanAsync() BarcodeScan
     }
+    class ILabelCamera {
+        <<interface>>
+        +IsAvailable
+        +TakeAsync() LabelShot
+    }
     class IRestNotifications {
         <<interface>>
         +ScheduleAsync(deadline)
@@ -193,6 +198,9 @@ classDiagram
         <<Maui>>
     }
     class MauiBarcodeScanner {
+        <<Maui>>
+    }
+    class MauiLabelCamera {
         <<Maui>>
     }
     class MauiRestNotifications {
@@ -220,10 +228,11 @@ classDiagram
 
     IPhotoCapture <|.. MauiPhotoCapture
     IBarcodeScanner <|.. MauiBarcodeScanner
+    ILabelCamera <|.. MauiLabelCamera
     IRestNotifications <|.. MauiRestNotifications
 ```
 
-`ProfileService`, `BodyData`, `WorkoutService`, `FoodService`, `LabelScanService` and `SyncState` also take the PowerSync database, shown in the next diagram. `IPhotoCapture` and `IBarcodeScanner` are used by the screens directly.
+`ProfileService`, `BodyData`, `WorkoutService`, `FoodService`, `LabelScanService` and `SyncState` also take the PowerSync database, shown in the next diagram. `IPhotoCapture`, `IBarcodeScanner` and `ILabelCamera` are used by the screens directly.
 
 ## Class diagram: offline data and sync
 
@@ -919,7 +928,7 @@ sequenceDiagram
     participant DB as Postgres (as the user)
     participant C as Claude
 
-    U->>App: take or choose a photo
+    U->>App: take a photo in the framing guide, or choose one
     App->>App: strip metadata, show the photo to check
     App->>App: photo_ai consent on this device?
     App->>API: POST /ai/label-ocr

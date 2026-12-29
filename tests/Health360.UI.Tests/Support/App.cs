@@ -35,6 +35,8 @@ public sealed class App : IAsyncDisposable
 
     public FakeBarcodeScanner Scanner { get; } = new();
 
+    public FakeLabelCamera LabelCamera { get; } = new();
+
     public FakeLabelReader Labels { get; } = new();
 
     public MemoryPhotoFiles PhotoFiles { get; } = new();
@@ -78,6 +80,7 @@ public sealed class App : IAsyncDisposable
         context.Services.AddSingleton(new PhotoLibrary(PhotoFiles, PhotoStorage, Photos));
         context.Services.AddSingleton<IPhotoCapture>(Camera);
         context.Services.AddSingleton<IBarcodeScanner>(Scanner);
+        context.Services.AddSingleton<ILabelCamera>(LabelCamera);
         context.Services.AddSingleton<ILabelReader>(Labels);
         context.Services.AddSingleton<LabelScanService>();
     }
