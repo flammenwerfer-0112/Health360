@@ -74,6 +74,8 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
     public Task<string> LogRecipeAsync(string recipeId, string meal, DateOnly date, double quantity, string unit) =>
         FoodLog.LogRecipeAsync(db, RequireProfile(), recipeId, meal, date, quantity, unit, clock);
 
+    public Task UpdateEntryAsync(string entryId, FoodLogEdit edit) => FoodLog.UpdateAsync(db, RequireProfile(), entryId, edit, clock);
+
     public Task DeleteAsync(string entryId) => FoodLog.DeleteAsync(db, RequireProfile(), entryId);
 
     /// <summary>The most saved meals listed at once; the rest are found by searching.</summary>
@@ -100,6 +102,12 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
     public Task SaveTargetsAsync(TargetSettings settings) => NutritionTargetStore.SaveAsync(db, RequireProfile(), settings, clock);
 
     public Task<string> AddFoodAsync(string householdId, FoodInput input) => FoodLibrary.AddAsync(db, householdId, input, clock);
+
+    /// <summary>Saves what changed between the food as the editor showed it and <paramref name="input"/> (<see cref="FoodLibrary.UpdateAsync"/>).</summary>
+    public Task UpdateFoodAsync(FoodRow shown, FoodInput input) => FoodLibrary.UpdateAsync(db, shown, input, clock);
+
+    /// <summary>Deletes a household food; throws <see cref="InvalidOperationException"/> naming the recipes that use it.</summary>
+    public Task DeleteFoodAsync(string foodId) => FoodLibrary.DeleteAsync(db, foodId);
 
     public Task<List<WorkoutService.HouseholdChoice>> HouseholdsAsync() => db.GetAll<WorkoutService.HouseholdChoice>(
         "SELECT h.id AS Id, h.name AS Name FROM households h JOIN household_members m ON m.household_id = h.id " +

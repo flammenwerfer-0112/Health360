@@ -1,0 +1,110 @@
+@* Edits or deletes one of the household's foods, by its stored values per 100 g or ml. *@
+@using Health360.Contracts.Body
+@using Health360.Contracts.Nutrition
+@using Health360.Domain.Nutrition
+
+<form class="form" id="edit-food-form" aria-label="@($"Edit {Food.Name}")" @onsubmit="() => OnSave.InvokeAsync(Build)" @onsubmit:preventDefault>
+    <p><strong>Edit @Food.Name</strong></p>
+    <p class="muted small">Your household shares this food, so everyone sees the change. Recipes that use it are totalled with the new values; entries already logged keep theirs.</p>
+    <div class="field"><label for="edit-food-name">Name</label><input id="edit-food-name" @bind="name" @bind:event="oninput" /></div>
+    <div class="field"><label for="edit-food-brand">Brand (optional)</label><input id="edit-food-brand" @bind="brand" @bind:event="oninput" /></div>
+    <div class="field"><label for="edit-food-barcode">Barcode (optional)</label><input id="edit-food-barcode" inputmode="numeric" autocomplete="off" @bind="barcode" @bind:event="oninput" /></div>
+    <p class="muted small">Values are for 100 @basisCode. That can't change: for values by @(basisCode == "g" ? "volume" : "weight"), add a new food.</p>
+    <div class="field"><label for="edit-food-energy">Energy (@(energyUnit == EnergyUnit.Kilojoule ? "kJ" : "kcal"))</label><input id="edit-food-energy" inputmode="decimal" @bind="energy.Text" @bind:event="oninput" /></div>
+    <div class="field"><label for="edit-food-protein">Protein (g)</label><input id="edit-food-protein" inputmode="decimal" @bind="protein.Text" @bind:event="oninput" /></div>
+    <div class="field"><label for="edit-food-carbohydrate">Carbohydrate (g)</label><input id="edit-food-carbohydrate" inputmode="decimal" @bind="carbohydrate.Text" @bind:event="oninput" /></div>
+    <div class="field"><label for="edit-food-fat">Fat (g)</label><input id="edit-food-fat" inputmode="decimal" @bind="fat.Text" @bind:event="oninput" /></div>
+    <p class="muted small">Portions: a name, such as "1 slice", and how many @basisCode it holds.</p>
+    @for (var i = 0; i < portions.Count; i++)
+    {
+        var portion = portions[i];
+        var number = i + 1;
+        <div class="inline food-portion" role="group" aria-label="@($"Portion {number}")" @key="portion">
+            <input id="@($"edit-food-portion-{number}")" aria-label="@($"Portion {number} name")" @bind="portion.Name" @bind:event="oninput" />
+            <input id="@($"edit-food-portion-amount-{number}")" class="short" inputmode="decimal" aria-label="@($"Portion {number} amount in {basisCode}")" @bind="portion.Amount.Text" @bind:event="oninput" />
+            <button type="button" class="secondary" aria-label="@($"Remove portion {number}")" @onclick="() => portions.Remove(portion)">Remove</button>
+        </div>
+    }
+    <button type="button" class="secondary" id="edit-food-add-portion" @onclick="() => portions.Add(new Portion(null))">Add a portion</button>
+    <div class="inline">
+        <button type="submit" class="primary" id="update-food" disabled="@Disabled">Save changes</button>
+        <button type="button" class="secondary" disabled="@Disabled" @onclick="() => OnCancel.InvokeAsync()">Cancel</button>
+        @if (!confirming)
+        {
+            <button type="button" class="secondary" id="delete-food" disabled="@Disabled" @onclick="() => confirming = true">Delete food</button>
+        }
+    </div>
+    @if (confirming)
+    {
+        <div class="confirm" role="alertdialog" aria-labelledby="delete-food-title">
+            <p id="delete-food-title">Delete @Food.Name for your whole household? Entries already logged from it stay.</p>
+            <div class="inline">
+                <button type="button" class="danger" id="confirm-delete-food" disabled="@Disabled" @onclick="() => OnDelete.InvokeAsync()">Delete</button>
+                <button type="button" class="secondary" disabled="@Disabled" @onclick="() => confirming = false">Keep</button>
+            </div>
+        </div>
+    }
+</form>
+
+@code {
+    private sealed class Portion(FoodPortion? stored)
+    {
+        public FoodPortion? Stored { get; } = stored;
+
+        public string Name { get; set; } = stored?.Name ?? "";
+
+        public StoredNumber Amount { get; } = new(stored?.BaseAmount, "0.##");
+    }
+
+    [Inject]
+    private FoodService Foods { get; set; } = null!;
+
+    /// <summary>The food as read when the editor opened; give the component a new key to edit another.</summary>
+    [Parameter, EditorRequired]
+    public FoodRow Food { get; set; } = null!;
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Given what builds the food's values per 100, which throws <see cref="ArgumentException"/> for a field that can't be read.</summary>
+    [Parameter]
+    public EventCallback<Func<FoodInput>> OnSave { get; set; }
+
+    [Parameter]
+    public EventCallback OnDelete { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    // The energy unit the editor opened with, so a changed preference meanwhile doesn't change what the field means.
+    private EnergyUnit energyUnit;
+    private string name = "", brand = "", barcode = "", basisCode = "g";
+    private StoredNumber energy = null!, protein = null!, carbohydrate = null!, fat = null!;
+    private List<Portion> portions = [];
+    private bool confirming;
+
+    protected override void OnInitialized()
+    {
+        energyUnit = Foods.UnitPrefs.Energy;
+        (name, brand, barcode, basisCode) = (Food.Name, Food.Brand ?? "", Food.Barcode ?? "", Food.Basis);
+        energy = new StoredNumber(Food.Energy100 is { } kcal && energyUnit == EnergyUnit.Kilojoule
+            ? Conversion.Convert(kcal, Unit.Kilocalorie, Unit.Kilojoule) : Food.Energy100, "0.#");
+        protein = new StoredNumber(Food.Protein100, "0.##");
+        carbohydrate = new StoredNumber(Food.Carbohydrate100, "0.##");
+        fat = new StoredNumber(Food.Fat100, "0.##");
+        portions = [.. (Food.ToFood()?.Portions ?? []).Select(p => new Portion(p))];
+    }
+
+    private FoodInput Build()
+    {
+        FoodBases.TryParse(basisCode, out var basis);
+        return new FoodInput(name, string.IsNullOrWhiteSpace(brand) ? null : brand, basis, 100,
+            energy.Value("energy", Food.Energy100, e => energyUnit == EnergyUnit.Kilojoule ? Conversion.Convert(e, Unit.Kilojoule, Unit.Kilocalorie) : e),
+            protein.Value("protein", Food.Protein100), carbohydrate.Value("carbohydrate", Food.Carbohydrate100), fat.Value("fat", Food.Fat100),
+            [.. portions.Select(p => new PortionInput(p.Name,
+                p.Amount.Value("the portion's amount", p.Stored?.BaseAmount) ?? throw new ArgumentException($"Enter how many {basisCode} each portion holds.")))])
+        {
+            Barcode = string.IsNullOrWhiteSpace(barcode) ? null : barcode,
+        };
+    }
+}

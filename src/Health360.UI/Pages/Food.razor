@@ -5,6 +5,7 @@
 @using Health360.Contracts.Nutrition
 @using Health360.Domain.Nutrition
 @using Health360.Domain.Units
+@using static Health360.UI.Components.FoodLabels
 @implements IDisposable
 @inject FoodService Foods
 @inject ProfileService Profiles
@@ -78,7 +79,7 @@
                 <ul class="measurement-list">
                     @foreach (var entry in mealEntries)
                     {
-                        <li class="measurement food-entry" data-entry="@entry.Id">
+                        <li class="measurement food-entry" data-entry="@entry.Id" @key="entry.Id">
                             <span class="measurement-text">
                                 <span>@entry.Name@(entry.Brand is null ? "" : $" ({entry.Brand})")</span>
                                 <span class="muted small">@AmountText(entry)@(entry.Energy is { } kcal ? $" · {MetricDisplay.Energy(kcal, Foods.UnitPrefs.Energy)}" : " · energy not listed")</span>
@@ -95,7 +96,17 @@
                             }
                             else
                             {
-                                <button type="button" class="secondary" aria-label="@($"Delete {entry.Name}")" @onclick="() => confirmDelete = entry.Id">Delete</button>
+                                <div class="inline">
+                                    @if (editingEntry != entry.Id)
+                                    {
+                                        <button type="button" class="secondary" aria-label="@($"Edit {entry.Name}")" @onclick="() => editingEntry = entry.Id">Edit</button>
+                                    }
+                                    <button type="button" class="secondary" aria-label="@($"Delete {entry.Name}")" @onclick="() => confirmDelete = entry.Id">Delete</button>
+                                </div>
+                            }
+                            @if (editingEntry == entry.Id)
+                            {
+                                <FoodEntryEditor Entry="entry" Disabled="busy" OnSave="build => SaveEntryAsync(entry, build)" OnCancel="() => editingEntry = null" />
                             }
                         </li>
                     }
@@ -160,7 +171,10 @@
                         <li class="measurement">
                             <span class="measurement-text"><span>@row.Name@(row.Brand is null ? "" : $" ({row.Brand})")</span>
                                 <span class="muted small">@Per100Text(row)</span></span>
-                            <button type="button" class="secondary" aria-label="@($"Choose {row.Name} by barcode")" @onclick="() => ChooseAsync(row.Id, FoodLog.BarcodeEntry)">Choose</button>
+                            <div class="inline">
+                                <button type="button" class="secondary" aria-label="@($"Choose {row.Name} by barcode")" @onclick="() => ChooseAsync(row.Id, FoodLog.BarcodeEntry)">Choose</button>
+                                <button type="button" class="secondary" disabled="@busy" aria-label="@($"Edit food {row.Name} by barcode")" @onclick="() => EditFoodAsync(row.Id)">Edit</button>
+                            </div>
                         </li>
                     }
                 </ul>
@@ -191,7 +205,10 @@
                         <li class="measurement">
                             <span class="measurement-text"><span>@row.Name@(row.Brand is null ? "" : $" ({row.Brand})")</span>
                                 <span class="muted small">@Per100Text(row)</span></span>
-                            <button type="button" class="secondary" aria-label="@($"Choose {row.Name}")" @onclick="() => ChooseAsync(row.Id)">Choose</button>
+                            <div class="inline">
+                                <button type="button" class="secondary" aria-label="@($"Choose {row.Name}")" @onclick="() => ChooseAsync(row.Id)">Choose</button>
+                                <button type="button" class="secondary" disabled="@busy" aria-label="@($"Edit food {row.Name}")" @onclick="() => EditFoodAsync(row.Id)">Edit</button>
+                            </div>
                         </li>
                     }
                 </ul>
@@ -269,6 +286,10 @@
                 <p class="muted">Nothing matches. Add it below, or use quick add.</p>
             }
 
+            @if (editingFood is { } edited)
+            {
+                <FoodEditor @key="edited" Food="edited" Disabled="busy" OnSave="build => UpdateFoodAsync(edited, build)" OnDelete="() => DeleteFoodAsync(edited)" OnCancel="() => editingFood = null" />
+            }
             @if (chosen is not null)
             {
                 <form class="form" id="log-food-form" @onsubmit="LogAsync" @onsubmit:preventDefault>
@@ -393,7 +414,10 @@
 </div>
 
 @code {
-    private string? watchedProfile, error, status, confirmDelete;
+    private string? watchedProfile, error, status, confirmDelete, editingEntry;
+
+    // The household food being edited, as it was read when its editor opened.
+    private FoodRow? editingFood;
     private CancellationTokenSource? watch, choicesWatch;
     private DateOnly date;
     private bool loaded, busy, readFailed, choicesFailed;
@@ -531,8 +555,8 @@
         generation++;
         watchedProfile = profileId;
         choicesFailed = false;
-        error = status = confirmDelete = null;
-        entries = []; total = NutrientTotal.Empty; results = []; chosen = null; households = [];
+        error = status = confirmDelete = editingEntry = null;
+        entries = []; total = NutrientTotal.Empty; results = []; chosen = null; editingFood = null; households = [];
         catalogueResults = []; catalogueNote = null; catalogueSearched = false;
         recipeResults = []; chosenRecipe = null;
         savedMealResults = []; savingMeal = confirmDeleteMeal = null; savedMealName = "";
@@ -589,7 +613,7 @@
     {
         StopWatching();
         loaded = readFailed = false;
-        confirmDelete = savingMeal = null;
+        confirmDelete = editingEntry = savingMeal = null;
         // Nothing of the previous day stays on screen (or deletable) while this one loads.
         entries = [];
         total = NutrientTotal.Empty;
@@ -1315,7 +1339,74 @@
         await Foods.DeleteAsync(id);
         if (!Current) return;
         confirmDelete = null;
+        if (editingEntry == id) editingEntry = null;
         status = "Entry deleted.";
+    });
+
+    private Task SaveEntryAsync(FoodLogEntryRow entry, Func<FoodLogEdit> build) => RunAsync(async () =>
+    {
+        var edit = build();
+        var shown = date;
+        await Foods.UpdateEntryAsync(entry.Id, edit);
+        if (!Current) return;
+        if (editingEntry == entry.Id) editingEntry = null;
+        var name = edit.Values is { } values ? (string.IsNullOrWhiteSpace(values.Name) ? "Quick add" : values.Name.Trim()) : entry.Name;
+        status = edit.Date != shown
+            ? $"Moved {name} to {edit.Date.ToString("dddd, d MMMM", CultureInfo.CurrentCulture)}. Saved on this device, ready to sync."
+            : $"Saved changes to {name}. Saved on this device, ready to sync.";
+    });
+
+    /// <summary>Opens the editor on a household food as it is now.</summary>
+    private async Task EditFoodAsync(string id)
+    {
+        error = status = null;
+        var started = generation;
+        try
+        {
+            var row = await Foods.FoodAsync(id);
+            if (started != generation) return;
+            editingFood = row?.ToFood() is null ? null : row;
+            if (editingFood is null) error = "That food is no longer on this device.";
+        }
+        catch (Exception x) when (x is not OperationCanceledException)
+        {
+            if (started != generation) return;
+            LogReadFailed(Logger, "food", x.GetType().Name);
+            error = "Couldn't read that food on this device. Try again.";
+        }
+    }
+
+    private Task UpdateFoodAsync(FoodRow food, Func<FoodInput> build) => RunAsync(async () =>
+    {
+        var input = build();
+        await Foods.UpdateFoodAsync(food, input);
+        if (!Current) return;
+        if (editingFood == food) editingFood = null;
+        // What is on screen of the food as it was: an amount being entered for it, and a barcode's matches.
+        if (chosen?.Id == food.Id) await ChooseAsync(food.Id, chosenBy);
+        if (!Current) return;
+        if (barcodeResults.Any(r => r.Id == food.Id))
+        {
+            var now = await Foods.FoodAsync(food.Id);
+            if (!Current) return;
+            barcodeResults = [.. barcodeResults.Select(r => r.Id == food.Id && now is not null ? now : r)];
+        }
+
+        await LoadChoicesAsync();
+        if (!Current) return;
+        status = $"Saved changes to {input.Name.Trim()}. Entries you've already logged keep their values.";
+    });
+
+    private Task DeleteFoodAsync(FoodRow food) => RunAsync(async () =>
+    {
+        await Foods.DeleteFoodAsync(food.Id);
+        if (!Current) return;
+        if (editingFood == food) editingFood = null;
+        if (chosen?.Id == food.Id) chosen = null;
+        barcodeResults = [.. barcodeResults.Where(r => r.Id != food.Id)];
+        await LoadChoicesAsync();
+        if (!Current) return;
+        status = $"Deleted {food.Name} from your household's foods. Entries already logged from it stay.";
     });
 
     private async Task RunAsync(Func<Task> action)
@@ -1458,30 +1549,6 @@
             _ => $"{number} {UnitName(entry.QuantityUnit ?? "")}",
         };
     }
-
-    private static string UnitName(string code) => code switch
-    {
-        "fl_oz" => "fl oz",
-        "cup" => "cups",
-        "l" => "L",
-        _ => code,
-    };
-
-    private static string MealName(string code) => code switch
-    {
-        "breakfast" => "Breakfast",
-        "lunch" => "Lunch",
-        "dinner" => "Dinner",
-        _ => "Snacks",
-    };
-
-    private static string MacroName(Nutrient nutrient) => nutrient.Code switch
-    {
-        "energy" => "Energy",
-        "protein" => "Protein",
-        "carbohydrate" => "Carbohydrate",
-        _ => "Fat",
-    };
 
     /// <summary>Whether the save in progress started for the profile the screen follows now.</summary>
     private bool Current => runGeneration == generation;
