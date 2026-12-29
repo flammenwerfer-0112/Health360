@@ -29,4 +29,16 @@ Take label photos with the **barcode scanner's `CameraView`**, on a separate pag
 - The upright turn assumes CameraX's default camera for a facing is the first camera with that facing that Android lists, and Windows webcams deliver upright frames. A Windows tablet's rear camera in portrait may come out sideways; the member sees that before sending.
 - The camera page, the frame's orientation and crop, the permission prompt and Windows webcams are checked on devices. The core suite covers the guide and crop geometry, the turn, and the Food tab's handling of each outcome.
 
+## Device checks
+
+Checked by hand on 2026-12-29, on the pull request's code before it was merged, on a Samsung SM-A356U1 (Android 17, API 37) and a Windows PC with a webcam. All passed:
+
+- Android: the photo is upright and matches what the preview showed, in portrait and landscape.
+- Android: allowing and refusing camera permission, Cancel and Back.
+- Android: small label print is sharp enough to read by eye. Reading accuracy is for the label OCR eval to measure, which hasn't been run live yet.
+- Windows: the preview shows, and the photo is taken and upright.
+- Both: the barcode scanner still opens after its camera lookup and permission check moved to `DeviceCamera`.
+
+Not checked: other phones, and a Windows tablet's rear camera in portrait.
+
 **Revisit this decision** if frames prove too soft for reliable OCR on common devices, or if a camera library for the app's .NET version with stills and a CameraX version compatible with the scanner's becomes available.
