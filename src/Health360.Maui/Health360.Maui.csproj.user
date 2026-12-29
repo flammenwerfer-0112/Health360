@@ -8,6 +8,6 @@
   </PropertyGroup>
   
   <PropertyGroup>
-    <Health360SupabaseApiKey>your publishable key</Health360SupabaseApiKey>
+    <Health360SupabaseApiKey>sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH</Health360SupabaseApiKey>
   </PropertyGroup>
 </Project>
