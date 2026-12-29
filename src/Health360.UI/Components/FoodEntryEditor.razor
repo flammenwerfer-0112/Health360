@@ -1,0 +1,155 @@
+@* Edits one food log entry: its meal and day, and its amount or, for a quick add, its name and values. *@
+@using System.Globalization
+@using Health360.Contracts.Body
+@using Health360.Domain.Nutrition
+@using static Health360.UI.Components.FoodLabels
+@inject FoodService Foods
+
+<form class="form" id="edit-entry-form" aria-label="@($"Edit {entry.Name}")" @onsubmit="() => OnSave.InvokeAsync(Build)" @onsubmit:preventDefault>
+    @if (CanScale)
+    {
+        <div class="field">
+            <label for="edit-entry-amount">Amount</label>
+            <div class="inline">
+                <input id="edit-entry-amount" inputmode="decimal" @bind="amount" @bind:event="oninput" />
+                <select id="edit-entry-unit" aria-label="Amount unit" @bind="unit">
+                    @foreach (var portion in FoodLog.EntryPortions(entry, food))
+                    {
+                        <option value="@(PortionPrefix + portion.Name)">× @portion.Name</option>
+                    }
+                    @foreach (var choice in FoodLog.EntryUnits(entry))
+                    {
+                        <option value="@choice">@(choice == "serving" ? "servings" : UnitName(choice))</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <p class="muted" id="edit-entry-preview">@PreviewText()</p>
+        <p class="muted small">A new amount scales the values this entry was logged with, even if the food or recipe has changed since.</p>
+    }
+    else if (IsQuickAdd)
+    {
+        <div class="field"><label for="edit-entry-name">Name (optional)</label><input id="edit-entry-name" @bind="name" @bind:event="oninput" /></div>
+        <div class="field"><label for="edit-entry-energy">Energy (@(energyUnit == EnergyUnit.Kilojoule ? "kJ" : "kcal"))</label><input id="edit-entry-energy" inputmode="decimal" @bind="energy.Text" @bind:event="oninput" /></div>
+        <div class="field"><label for="edit-entry-protein">Protein (g)</label><input id="edit-entry-protein" inputmode="decimal" @bind="protein.Text" @bind:event="oninput" /></div>
+        <div class="field"><label for="edit-entry-carbohydrate">Carbohydrate (g)</label><input id="edit-entry-carbohydrate" inputmode="decimal" @bind="carbohydrate.Text" @bind:event="oninput" /></div>
+        <div class="field"><label for="edit-entry-fat">Fat (g)</label><input id="edit-entry-fat" inputmode="decimal" @bind="fat.Text" @bind:event="oninput" /></div>
+    }
+    <div class="field">
+        <label for="edit-entry-meal">Meal</label>
+        <select id="edit-entry-meal" @bind="meal">
+            @foreach (var choice in FoodLog.Meals)
+            {
+                <option value="@choice">@MealName(choice)</option>
+            }
+        </select>
+    </div>
+    <div class="field"><label for="edit-entry-date">Day</label><input id="edit-entry-date" type="date" @bind="date" @bind:event="oninput" /></div>
+    <div class="inline">
+        <button type="submit" class="primary" id="save-entry" disabled="@Disabled">Save changes</button>
+        <button type="button" class="secondary" disabled="@Disabled" @onclick="() => OnCancel.InvokeAsync()">Cancel</button>
+    </div>
+</form>
+
+@code {
+    private const string PortionPrefix = "portion:";
+
+    [Parameter, EditorRequired]
+    public FoodLogEntryRow Entry { get; set; } = null!;
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Given what builds the edit, which throws <see cref="ArgumentException"/> for a field that can't be read.</summary>
+    [Parameter]
+    public EventCallback<Func<FoodLogEdit>> OnSave { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    // The entry and energy unit the editor opened with: a sync or a changed preference meanwhile doesn't change what
+    // the fields mean.
+    private FoodLogEntryRow entry = null!;
+    private EnergyUnit energyUnit;
+    private LoggableFood? food;
+    private string amount = "", unit = "", shownAmount = "", shownUnit = "", name = "", meal = "";
+    private DateOnly? date;
+    private StoredNumber energy = null!, protein = null!, carbohydrate = null!, fat = null!;
+
+    private bool CanScale => FoodLog.EntryUnits(entry).Count > 0;
+
+    private bool IsQuickAdd => entry.Quantity is null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        entry = Entry;
+        energyUnit = Foods.UnitPrefs.Energy;
+        meal = entry.Meal;
+        date = DateOnly.TryParseExact(entry.LocalDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+        amount = shownAmount = entry.Quantity?.ToString("0.##", CultureInfo.CurrentCulture) ?? "";
+        unit = shownUnit = entry.QuantityUnit == "portion" ? PortionPrefix + entry.PortionName : entry.QuantityUnit ?? "";
+        name = entry.Name;
+        energy = new StoredNumber(entry.Energy is { } kcal && energyUnit == EnergyUnit.Kilojoule
+            ? Conversion.Convert(kcal, Unit.Kilocalorie, Unit.Kilojoule) : entry.Energy, "0.#");
+        protein = new StoredNumber(entry.Protein, "0.##");
+        carbohydrate = new StoredNumber(entry.Carbohydrate, "0.##");
+        fat = new StoredNumber(entry.Fat, "0.##");
+        if (CanScale && entry.FoodId is { } foodId)
+        {
+            try
+            {
+                food = (await Foods.FoodAsync(foodId))?.ToFood();
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // Only the food's other portions are missing; the entry's own amount can still be edited.
+            }
+        }
+    }
+
+    private FoodLogAmount ReadAmount()
+    {
+        // The stored quantity while the field still shows it: the text is rounded.
+        var quantity = amount == shownAmount ? entry.Quantity!.Value
+            : NumberText.Parse(amount) ?? throw new ArgumentException("Enter the amount as a number.");
+        return unit.StartsWith(PortionPrefix, StringComparison.Ordinal)
+            ? new FoodLogAmount(quantity, null, unit[PortionPrefix.Length..])
+            : new FoodLogAmount(quantity, unit, null);
+    }
+
+    private FoodLogEdit Build()
+    {
+        var day = date ?? throw new ArgumentException("Choose the day.");
+        if (CanScale)
+        {
+            return new FoodLogEdit(meal, day, amount == shownAmount && unit == shownUnit ? null : ReadAmount());
+        }
+
+        if (!IsQuickAdd)
+        {
+            return new FoodLogEdit(meal, day);
+        }
+
+        var values = new QuickAddValues(name,
+            energy.Value("energy", entry.Energy, e => energyUnit == EnergyUnit.Kilojoule ? Conversion.Convert(e, Unit.Kilojoule, Unit.Kilocalorie) : e),
+            protein.Value("protein", entry.Protein), carbohydrate.Value("carbohydrate", entry.Carbohydrate), fat.Value("fat", entry.Fat));
+        return new FoodLogEdit(meal, day,
+            Values: values == new QuickAddValues(entry.Name, entry.Energy, entry.Protein, entry.Carbohydrate, entry.Fat) ? null : values);
+    }
+
+    private string PreviewText()
+    {
+        try
+        {
+            var amounts = amount == shownAmount && unit == shownUnit ? entry.Amounts() : FoodLog.Rescale(entry, food, ReadAmount()).Amounts;
+            var incomplete = entry.Incomplete();
+            return string.Join(" · ", Nutrient.Macros.Select(n => amounts[n] is { } v
+                ? $"{MacroName(n)} {(incomplete.Contains(n.Code) ? "at least " : "")}{(n == Nutrient.Energy ? MetricDisplay.Energy(v, energyUnit) : MetricDisplay.Format(v, "g"))}"
+                : $"{MacroName(n)} not listed"));
+        }
+        catch (ArgumentException e)
+        {
+            return e.Message;
+        }
+    }
+}

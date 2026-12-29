@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-06
-- **Update:** 2026-12-28. Rechecked on .NET 11: CommunityToolkit.Maui.Camera 9.0.0 supports it but is built against CameraX 1.5, still behind the scanner's 1.6, so the decision stands.
+- **Update:** 2026-12-28. Rechecked on .NET 11: CommunityToolkit.Maui.Camera 9.0.0 supports it but is built against CameraX 1.5, still behind the scanner's 1.6, so the decision stands. The camera was tried on an Android phone and on Windows (a phone serving as the webcam) and worked on both.
 
 ## Context
 

@@ -264,6 +264,164 @@ public sealed class FoodLogTests
         Assert.Equal([oats, granola], (await FoodLibrary.RecentAsync(t.Db, Profile, 5)).Select(f => f.Id));
     }
 
+    private static async Task<IReadOnlyList<RemoteWrite>> UploadAsync(TestDatabase t, TimeProvider clock)
+    {
+        var writer = new FakeWriter();
+        await Uploads.UploadPendingAsync(t.Db, writer, clock, cancellationToken: Ct);
+        return [.. writer.Writes.Select(w => new RemoteWrite(w.Table, w.Op, [.. (w.Data ?? []).Select(p => p.Key).Where(k => k != "updated_at").Order(StringComparer.Ordinal)]))];
+    }
+
+    private sealed record RemoteWrite(string Table, string Op, IReadOnlyList<string> Columns);
+
+    [Fact]
+    public async Task An_entrys_new_amount_scales_what_it_was_logged_with_even_after_its_food_changed_or_went()
+    {
+        await using var t = await OpenAsync();
+        var foodId = await FoodLibrary.AddAsync(t.Db, Household, new FoodInput("Oats", null, FoodBasis.Mass, 100, 400, 12, 60, null, [new("1 cup", 80), new("1 scoop", 40)]), clock);
+        await t.Db.Execute("UPDATE foods SET nutrients_100 = '{\"fiber\": 10}' WHERE id = ?", [foodId]);
+        var id = await FoodLog.LogFoodAsync(t.Db, Profile, foodId, "lunch", Day, 2, null, "1 cup", clock);
+        var shown = (await FoodLibrary.GetAsync(t.Db, foodId))!;
+        await FoodLibrary.UpdateAsync(t.Db, shown, new FoodInput("Oats", null, FoodBasis.Mass, 100, 100, 12, 60, null, [new("1 cup", 50), new("1 scoop", 40)]), clock);
+
+        // Its own cup still holds 80 g, and its energy stays at 400 kcal per 100 g.
+        await FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("lunch", Day, new FoodLogAmount(1, null, "1 cup")), clock);
+        var entry = Assert.Single(await FoodLog.DayAsync(t.Db, Profile, Day));
+        Assert.Equal((80.0, 320.0), (entry.BaseAmount!.Value, entry.Energy!.Value));
+        Assert.Equal(8, entry.Amounts()["fiber"]!.Value, 9);
+        Assert.Null(entry.Fat);
+
+        // Another of the food's portions, while the food is here.
+        await FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("lunch", Day, new FoodLogAmount(1, null, "1 scoop")), clock);
+        Assert.Equal(160, Assert.Single(await FoodLog.DayAsync(t.Db, Profile, Day)).Energy!.Value, 9);
+
+        await FoodLibrary.DeleteAsync(t.Db, foodId);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("lunch", Day, new FoodLogAmount(1, null, "1 cup")), clock));
+        await FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("dinner", Day, new FoodLogAmount(1, "oz", null)), clock);
+        entry = Assert.Single(await FoodLog.DayAsync(t.Db, Profile, Day));
+        Assert.Equal(("dinner", "oz", (string?)null), (entry.Meal, entry.QuantityUnit, entry.PortionName));
+        Assert.Equal(28.349523125, entry.BaseAmount);
+        Assert.Equal(28.349523125 * 4, entry.Energy!.Value, 9);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("dinner", Day, new FoodLogAmount(1, "cup", null)), clock));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("dinner", Day, new FoodLogAmount(0, "g", null)), clock));
+    }
+
+    [Fact]
+    public async Task Moving_an_entry_leaves_its_values_alone_and_uploads_only_what_changed()
+    {
+        await using var t = await OpenAsync();
+        var foodId = await FoodLibrary.AddAsync(t.Db, Household, Granola(), clock);
+        var id = await FoodLog.LogFoodAsync(t.Db, Profile, foodId, "lunch", Day, 45, "g", null, clock);
+        var before = Assert.Single(await FoodLog.DayAsync(t.Db, Profile, Day));
+        await UploadAsync(t, clock);
+
+        await FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("lunch", Day), clock);
+        Assert.Empty(await UploadAsync(t, clock));
+
+        await FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("snack", Day.AddDays(-1)), clock);
+        Assert.Empty(await FoodLog.DayAsync(t.Db, Profile, Day));
+        var moved = Assert.Single(await FoodLog.DayAsync(t.Db, Profile, Day.AddDays(-1)));
+        Assert.Equal((id, "snack", "2026-11-06T12:00:00.000Z", before.Energy, 45.0), (moved.Id, moved.Meal, moved.LoggedAt, moved.Energy, moved.Quantity!.Value));
+        var write = Assert.Single(await UploadAsync(t, clock));
+        Assert.Equal(("food_log_entries", "PATCH"), (write.Table, write.Op));
+        Assert.Equal(["local_date", "logged_at", "meal"], write.Columns);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => FoodLog.UpdateAsync(t.Db, Other, id, new FoodLogEdit("lunch", Day), clock));
+        Assert.Empty(await UploadAsync(t, clock));
+    }
+
+    [Fact]
+    public async Task A_quick_adds_values_are_edited_and_a_foods_entry_takes_none()
+    {
+        await using var t = await OpenAsync();
+        var quick = await FoodLog.QuickAddAsync(t.Db, Profile, "snack", Day, "Muffin", 420, null, null, 18, clock);
+        await FoodLog.UpdateAsync(t.Db, Profile, quick, new FoodLogEdit("snack", Day, Values: new(" Big muffin ", 500, 6, null, null)), clock);
+        var entry = Assert.Single(await FoodLog.DayAsync(t.Db, Profile, Day));
+        Assert.Equal(("Big muffin", 500.0, 6.0, (double?)null), (entry.Name, entry.Energy!.Value, entry.Protein!.Value, entry.Fat));
+        Assert.Empty(FoodLog.EntryUnits(entry));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            FoodLog.UpdateAsync(t.Db, Profile, quick, new FoodLogEdit("snack", Day, Values: new("x", null, null, null, null)), clock));
+
+        var foodId = await FoodLibrary.AddAsync(t.Db, Household, Granola(), clock);
+        var logged = await FoodLog.LogFoodAsync(t.Db, Profile, foodId, "lunch", Day, 45, "g", null, clock);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            FoodLog.UpdateAsync(t.Db, Profile, logged, new FoodLogEdit("lunch", Day, Values: new("x", 1, null, null, null)), clock));
+    }
+
+    [Fact]
+    public async Task A_recipes_servings_scale_with_what_is_only_a_lower_bound()
+    {
+        await using var t = await OpenAsync();
+        var foodId = await FoodLibrary.AddAsync(t.Db, Household, new FoodInput("Oats", null, FoodBasis.Mass, 100, 400, 12, 60, null, []), clock);
+        var recipe = await Recipes.CreateAsync(t.Db, Household, new RecipeInput("Porridge", 2, null, null, [new(null, foodId, 100, "g", null)]), clock);
+        var id = await FoodLog.LogRecipeAsync(t.Db, Profile, recipe, "breakfast", Day, 1, "serving", clock);
+
+        await FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("breakfast", Day, new FoodLogAmount(1.5, "serving", null)), clock);
+
+        var entry = Assert.Single(await FoodLog.DayAsync(t.Db, Profile, Day));
+        Assert.Equal((1.5, "serving", (double?)null, 300.0), (entry.Quantity!.Value, entry.QuantityUnit, entry.BaseAmount, entry.Energy!.Value));
+        Assert.Equal(["serving"], FoodLog.EntryUnits(entry));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            FoodLog.UpdateAsync(t.Db, Profile, id, new FoodLogEdit("breakfast", Day, new FoodLogAmount(100, "g", null)), clock));
+    }
+
+    [Fact]
+    public async Task An_edited_food_uploads_only_what_changed_and_keeps_another_members_change()
+    {
+        await using var t = await OpenAsync();
+        var foodId = await FoodLibrary.AddAsync(t.Db, Household, Granola(), clock);
+        await t.Db.Execute("UPDATE foods SET verified = 1, nutrients_100 = '{\"fiber\": 7}' WHERE id = ?", [foodId]);
+        var shown = (await FoodLibrary.GetAsync(t.Db, foodId))!;
+        await UploadAsync(t, clock);
+        // Another member renames it while this editor is open.
+        await t.Db.WriteTransaction(async tx =>
+        {
+            await tx.Execute("UPDATE foods SET name = 'Crunchy granola' WHERE id = ?", [foodId]);
+            await tx.Execute("DELETE FROM ps_crud");
+        });
+        var input = new FoodInput("Granola", "Oat Co", FoodBasis.Mass, 100, shown.Energy100, 11, shown.Carbohydrate100, null, [new("1 serving", 30), new("1 cup", 110)]);
+
+        await FoodLibrary.UpdateAsync(t.Db, shown, input, clock);
+
+        var food = (await FoodLibrary.GetAsync(t.Db, foodId))!;
+        Assert.Equal(("Crunchy granola", 11.0, shown.Energy100), (food.Name, food.Protein100!.Value, food.Energy100));
+        Assert.Equal(7, food.ToFood()!.Per100["fiber"]);
+        var write = Assert.Single(await UploadAsync(t, clock));
+        Assert.Equal(("foods", "PATCH"), (write.Table, write.Op));
+        Assert.Equal(["protein_100", "verified"], write.Columns);
+
+        await Assert.ThrowsAsync<ValidationException>(() => FoodLibrary.UpdateAsync(t.Db, food, input with { Protein = 101 }, clock));
+        await Assert.ThrowsAsync<ValidationException>(() => FoodLibrary.UpdateAsync(t.Db, food, input with { Barcode = "12345678" }, clock));
+        await Assert.ThrowsAsync<ArgumentException>(() => FoodLibrary.UpdateAsync(t.Db, food, input with { Basis = FoodBasis.Volume }, clock));
+        await FoodLibrary.UpdateAsync(t.Db, food, input with { Name = food.Name, Protein = 11, Portions = [new("1 bowl", 60)] }, clock);
+        Assert.Equal([new FoodPortion("1 bowl", 60)], (await FoodLibrary.GetAsync(t.Db, foodId))!.ToFood()!.Portions);
+    }
+
+    [Fact]
+    public async Task A_food_in_a_recipe_is_not_deleted_until_the_recipe_lets_it_go()
+    {
+        await using var t = await OpenAsync();
+        var foodId = await FoodLibrary.AddAsync(t.Db, Household, Granola(), clock);
+        var entry = await FoodLog.LogFoodAsync(t.Db, Profile, foodId, "lunch", Day, 45, "g", null, clock);
+        var recipe = await Recipes.CreateAsync(t.Db, Household, new RecipeInput("Parfait", 2, null, null, [new(null, foodId, 100, "g", null)]), clock);
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => FoodLibrary.DeleteAsync(t.Db, foodId));
+        Assert.Contains("Parfait", refused.Message, StringComparison.Ordinal);
+        Assert.NotNull(await FoodLibrary.GetAsync(t.Db, foodId));
+
+        await Recipes.DeleteAsync(t.Db, recipe);
+        await UploadAsync(t, clock);
+        await FoodLibrary.DeleteAsync(t.Db, foodId);
+        Assert.Null(await FoodLibrary.GetAsync(t.Db, foodId));
+        Assert.Equal(entry, Assert.Single(await FoodLog.DayAsync(t.Db, Profile, Day)).Id);
+        var write = Assert.Single(await UploadAsync(t, clock));
+        Assert.Equal(("foods", "DELETE"), (write.Table, write.Op));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => FoodLibrary.UpdateAsync(t.Db, new FoodRow { Id = foodId, Basis = "g", Name = "Granola" },
+            Granola() with { ValuesPer = 100 }, clock));
+    }
+
     private sealed class ZonedClock(DateTimeOffset start, TimeZoneInfo zone, TimeSpan step = default) : TimeProvider
     {
         private DateTimeOffset now = start;

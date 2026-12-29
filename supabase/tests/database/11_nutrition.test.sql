@@ -2,7 +2,7 @@
 -- log entries, which follow the 'nutrition' grant. Amounts as entered get canonical g or ml. Runs as `authenticated`.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(66);
+select plan(69);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000a', 'a@example.com'),
@@ -252,6 +252,16 @@ select lives_ok(
   'A can log a food');
 select is((select base_amount from food_log_entries where id = '72000000-0000-7000-8000-000000000001'),
   70.8738078125::double precision, 'the logged amount gets canonical grams');
+select lives_ok(
+  $$ update food_log_entries set quantity = 100, quantity_unit = 'g', base_amount = 1, energy = 379, meal = 'lunch',
+       logged_at = '2026-11-06T12:00:00Z', local_date = '2026-11-06'
+     where id = '72000000-0000-7000-8000-000000000001' $$,
+  'A can change an entry''s amount, meal and day');
+select is((select base_amount from food_log_entries where id = '72000000-0000-7000-8000-000000000001'),
+  100::double precision, 'the changed amount gets canonical grams');
+select throws_ok(
+  $$ update food_log_entries set quantity_unit = 'cup' where id = '72000000-0000-7000-8000-000000000001' $$,
+  '23514', null, 'an entry of a food per 100 g cannot be changed to a volume');
 select lives_ok(
   format($$ insert into food_log_entries (profile_id, logged_at, local_date, meal, entry_method, recipe_id, name,
               quantity, quantity_unit, energy, nutrients, incomplete_nutrients)

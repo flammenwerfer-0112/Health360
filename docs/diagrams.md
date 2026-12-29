@@ -156,6 +156,8 @@ classDiagram
         +LogRecipeAsync(recipeId, meal, date)
         +SaveMealAsync(name, entryIds)
         +SaveTargetsAsync(settings)
+        +UpdateEntryAsync(entryId, edit)
+        +UpdateFoodAsync(shown, input)
     }
     class LabelScanService {
         +IsAvailable

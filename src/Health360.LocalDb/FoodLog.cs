@@ -119,6 +119,12 @@ public sealed class FoodLogEntryRow : IFromRow<FoodLogEntryRow>
 
     public string? PortionName { get; set; }
 
+    /// <summary>What <see cref="BaseAmount"/> is in, "g" or "ml"; null for a quick add or a recipe's servings.</summary>
+    public string? Basis { get; set; }
+
+    /// <summary>The amount in g or ml of <see cref="Basis"/>.</summary>
+    public double? BaseAmount { get; set; }
+
     public double? Energy { get; set; }
 
     public double? Protein { get; set; }
@@ -148,6 +154,8 @@ public sealed class FoodLogEntryRow : IFromRow<FoodLogEntryRow>
         Quantity = row.GetDoubleOrNull("Quantity"),
         QuantityUnit = row.GetStringOrNull("QuantityUnit"),
         PortionName = row.GetStringOrNull("PortionName"),
+        Basis = row.GetStringOrNull("Basis"),
+        BaseAmount = row.GetDoubleOrNull("BaseAmount"),
         Energy = row.GetDoubleOrNull("Energy"),
         Protein = row.GetDoubleOrNull("Protein"),
         Carbohydrate = row.GetDoubleOrNull("Carbohydrate"),
@@ -181,13 +189,24 @@ public sealed class FoodLogEntryRow : IFromRow<FoodLogEntryRow>
     public IReadOnlyList<string> Incomplete() => FoodJson.Codes(IncompleteNutrients);
 }
 
+/// <summary>An amount as entered: in <paramref name="Unit"/>, or a number of the portion <paramref name="PortionName"/> when it is null.</summary>
+public sealed record FoodLogAmount(double Quantity, string? Unit, string? PortionName);
+
+/// <summary>A quick add's name and values; null is unknown, not 0.</summary>
+public sealed record QuickAddValues(string? Name, double? Energy, double? Protein, double? Carbohydrate, double? Fat);
+
+/// <summary>
+/// An edit of a log entry. <paramref name="Amount"/> and <paramref name="Values"/> are null when they weren't changed.
+/// </summary>
+public sealed record FoodLogEdit(string Meal, DateOnly Date, FoodLogAmount? Amount = null, QuickAddValues? Values = null);
+
 /// <summary>
 /// The household's own foods (<c>foods</c>, H) in the local database: entered by a member, or copies of catalogue
 /// foods. Catalogue foods aren't synced; they are searched online through the API (not built yet).
 /// </summary>
 public static class FoodLibrary
 {
-    private const string Columns =
+    internal const string Columns =
         "f.id AS Id, f.household_id AS HouseholdId, f.source AS Source, f.name AS Name, f.brand AS Brand, f.barcode AS Barcode, f.basis AS Basis, " +
         "f.energy_100 AS Energy100, f.protein_100 AS Protein100, f.carbohydrate_100 AS Carbohydrate100, f.fat_100 AS Fat100, " +
         "f.nutrients_100 AS Nutrients100, f.portions AS Portions";
@@ -313,6 +332,108 @@ public static class FoodLibrary
     }
 
     /// <summary>
+    /// Saves an edited food. <paramref name="shown"/> is the food as the editor was opened with, and
+    /// <paramref name="input"/> its values per 100 (<see cref="FoodInput.ValuesPer"/> 100). Only what differs between
+    /// the two is written, so a change another member made to something else meanwhile stays. The basis is fixed: recipe
+    /// ingredients store their amounts in it. Log entries and saved meals keep their own snapshots; recipes, which hold
+    /// amounts of the food, are totalled with its new values.
+    /// </summary>
+    /// <exception cref="ValidationException">The table would refuse the values.</exception>
+    /// <exception cref="InvalidOperationException">The food is no longer on this device.</exception>
+    public static async Task UpdateAsync(IPowerSyncDatabase db, FoodRow shown, FoodInput input, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(shown);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(clock);
+        var before = shown.ToFood() ?? throw new InvalidOperationException("That food can't be read on this device.");
+        if (input.Basis != before.Basis || input.ValuesPer != 100)
+        {
+            throw new ArgumentException("A food keeps its basis, and is edited per 100 of it.", nameof(input));
+        }
+
+        var barcode = string.IsNullOrWhiteSpace(input.Barcode) ? null : input.Barcode.Trim();
+        // A stored code that isn't a valid GTIN (from a synced row) doesn't stop the rest from being edited.
+        new FoodInputValidator().ValidateAndThrow(barcode == shown.Barcode ? input with { Barcode = null } : input with { Barcode = barcode });
+
+        var changes = new List<(string Column, object? Value)>();
+        void Set(string column, object? value, object? was)
+        {
+            if (!Equals(value, was))
+            {
+                changes.Add((column, value));
+            }
+        }
+
+        // The nutrients first, and as given: a value × 100 / 100 isn't always the same double.
+        Set("energy_100", input.Energy, shown.Energy100);
+        Set("protein_100", input.Protein, shown.Protein100);
+        Set("carbohydrate_100", input.Carbohydrate, shown.Carbohydrate100);
+        Set("fat_100", input.Fat, shown.Fat100);
+        if (changes.Count > 0)
+        {
+            // No longer the values that were checked against the label or the source.
+            changes.Add(("verified", 0));
+        }
+
+        Set("name", input.Name.Trim(), shown.Name);
+        Set("brand", string.IsNullOrWhiteSpace(input.Brand) ? null : input.Brand.Trim(), shown.Brand);
+        Set("barcode", barcode, shown.Barcode);
+        if (!input.Portions.Select(p => new FoodPortion(p.Name.Trim(), p.Amount)).SequenceEqual(before.Portions))
+        {
+            changes.Add(("portions", input.PortionsJson()));
+        }
+
+        await db.WriteTransaction(async tx =>
+        {
+            _ = await tx.GetOptional<WorkoutPlans.IdOnly>("SELECT id AS Id FROM foods WHERE id = ? AND household_id IS NOT NULL", [shown.Id]).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("That food is no longer on this device.");
+            if (changes.Count == 0)
+            {
+                return;
+            }
+
+            await tx.Execute(
+                $"UPDATE foods SET {string.Join(", ", changes.Select(c => c.Column + " = ?"))}, updated_at = ? WHERE id = ?",
+                [.. changes.Select(c => c.Value), Timestamps.UtcNow(clock), shown.Id]).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Deletes a household food. Entries and saved meals made from it keep their own snapshots. A food a recipe uses is
+    /// refused, naming the recipes: the server refuses it too (the ingredient's foreign key), which covers a recipe
+    /// that hasn't synced to this device; that delete is quarantined and sync brings the food back.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A recipe uses the food.</exception>
+    public static Task DeleteAsync(IPowerSyncDatabase db, string id)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return db.WriteTransaction(async tx =>
+        {
+            var uses = await tx.GetAll<RecipeUse>(
+                "SELECT DISTINCT i.recipe_id AS Id, r.name AS Name FROM recipe_ingredients i LEFT JOIN recipes r ON r.id = i.recipe_id " +
+                "WHERE i.food_id = ? ORDER BY r.name COLLATE NOCASE, i.recipe_id", [id]).ConfigureAwait(false);
+            if (uses.Count > 0)
+            {
+                var names = uses.Select(u => u.Name).OfType<string>().ToList();
+                throw new InvalidOperationException(names.Count == 0
+                    ? "A recipe uses this food, so it can't be deleted."
+                    : $"This food is used in {string.Join(", ", names.Take(3))}{(names.Count > 3 ? $" and {names.Count - 3} more" : "")}. " +
+                        "Take it out of the recipe before deleting it.");
+            }
+
+            await tx.Execute("DELETE FROM foods WHERE id = ? AND household_id IS NOT NULL", [id]).ConfigureAwait(false);
+        });
+    }
+
+    private sealed class RecipeUse : IFromRow<RecipeUse>
+    {
+        public string? Name { get; set; }
+
+        public static RecipeUse FromRow(IQueryRow row) => new() { Name = row.GetStringOrNull("Name") };
+    }
+
+    /// <summary>
     /// Copies a catalogue food (from <see cref="ICatalogueSearch"/>) into the household so it can be logged and used in
     /// recipes offline, and returns the copy's id. The id is <see cref="FoodCopy.IdFor"/>, the same on every device, so
     /// a food already copied (here, or by another member and synced) is reused, unchanged, instead of copied again.
@@ -381,12 +502,14 @@ public static class FoodLog
         ? ["g", "kg", "oz", "lb"]
         : ["ml", "l", "fl_oz", "cup", "tbsp", "tsp"];
 
-    private static readonly string DaySql =
+    private const string EntrySelect =
         "SELECT id AS Id, logged_at AS LoggedAt, local_date AS LocalDate, meal AS Meal, entry_method AS EntryMethod, food_id AS FoodId, " +
         "name AS Name, brand AS Brand, quantity AS Quantity, quantity_unit AS QuantityUnit, portion_name AS PortionName, " +
-        "energy AS Energy, protein AS Protein, carbohydrate AS Carbohydrate, fat AS Fat, nutrients AS Nutrients, " +
-        "incomplete_nutrients AS IncompleteNutrients, coalesce(is_estimate, 0) AS IsEstimate " +
-        "FROM food_log_entries WHERE profile_id = ? AND local_date = ? ORDER BY " + WorkoutLog.Instant("logged_at") + ", id";
+        "basis AS Basis, base_amount AS BaseAmount, energy AS Energy, protein AS Protein, carbohydrate AS Carbohydrate, fat AS Fat, nutrients AS Nutrients, " +
+        "incomplete_nutrients AS IncompleteNutrients, coalesce(is_estimate, 0) AS IsEstimate FROM food_log_entries ";
+
+    private static readonly string DaySql =
+        EntrySelect + "WHERE profile_id = ? AND local_date = ? ORDER BY " + WorkoutLog.Instant("logged_at") + ", id";
 
     /// <summary>The profile's entries for one day, in the order they were logged, now and after every change.</summary>
     public static IAsyncEnumerable<List<FoodLogEntryRow>> WatchDay(PowerSyncDatabase db, string profileId, DateOnly date, CancellationToken cancellationToken)
@@ -517,23 +640,7 @@ public static class FoodLog
         ArgumentException.ThrowIfNullOrEmpty(profileId);
         ArgumentNullException.ThrowIfNull(clock);
         CheckMeal(meal);
-        double?[] values = [energy, protein, carbohydrate, fat];
-        if (values.All(v => v is null))
-        {
-            throw new ArgumentException("Enter calories or at least one macronutrient.");
-        }
-
-        if (values.Any(v => v is { } x && (!double.IsFinite(x) || x < 0 || x > 100000)))
-        {
-            throw new ArgumentException("Calories and macronutrients can't be negative.");
-        }
-
-        var label = string.IsNullOrWhiteSpace(name) ? "Quick add" : name.Trim();
-        if (label.Length > 200)
-        {
-            throw new ArgumentException("Keep the name to 200 characters.", nameof(name));
-        }
-
+        var label = CheckQuickAdd(new QuickAddValues(name, energy, protein, carbohydrate, fat));
         var id = ExerciseLibrary.NewId(clock);
         var now = Timestamps.UtcNow(clock);
         await db.Execute(
@@ -608,6 +715,149 @@ public static class FoodLog
         return id;
     }
 
+    /// <summary>
+    /// The units an entry's amount may be changed to: those of its basis, or servings for a recipe logged by the
+    /// serving. None when it has no amount to scale from (a quick add).
+    /// </summary>
+    public static IReadOnlyList<string> EntryUnits(FoodLogEntryRow entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.Quantity is not > 0)
+        {
+            return [];
+        }
+
+        return entry.QuantityUnit == "serving" ? ["serving"]
+            : entry.BaseAmount is > 0 && FoodBases.TryParse(entry.Basis ?? "", out var basis) ? UnitsFor(basis)
+            : [];
+    }
+
+    /// <summary>
+    /// The portions an entry's amount may be counted in: the one it was logged in, holding what it held then, and the
+    /// others its food has now. <paramref name="food"/> is null when it is no longer on this device.
+    /// </summary>
+    public static IReadOnlyList<FoodPortion> EntryPortions(FoodLogEntryRow entry, LoggableFood? food)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (EntryUnits(entry) is [] or ["serving"])
+        {
+            return [];
+        }
+
+        List<FoodPortion> portions = entry.QuantityUnit == "portion" && entry.PortionName is { } own
+            ? [new FoodPortion(own, entry.BaseAmount!.Value / entry.Quantity!.Value)]
+            : [];
+        if (food is not null && food.Id == entry.FoodId && FoodBases.Code(food.Basis) == entry.Basis)
+        {
+            portions.AddRange(food.Portions.Where(p => p.Name != entry.PortionName));
+        }
+
+        return portions;
+    }
+
+    /// <summary>
+    /// The entry's own snapshot scaled to another amount: its nutrients per 100 of the amount logged
+    /// (<see cref="NutrientAmounts.Per100"/>), for the new one (<see cref="NutrientAmounts.ForAmount"/>). It never reads
+    /// the food's current values, so a food corrected or deleted since leaves the entry's nutrition as it was logged.
+    /// </summary>
+    /// <exception cref="ArgumentException">The amount, unit or portion doesn't fit the entry.</exception>
+    public static (double? BaseAmount, NutrientAmounts Amounts) Rescale(FoodLogEntryRow entry, LoggableFood? food, FoodLogAmount amount)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(amount);
+        if (!double.IsFinite(amount.Quantity) || amount.Quantity <= 0 || amount.Quantity > 100000)
+        {
+            throw new ArgumentException("Enter an amount more than 0.", nameof(amount));
+        }
+
+        if (amount.Unit is null)
+        {
+            var portion = EntryPortions(entry, food).FirstOrDefault(p => p.Name == amount.PortionName)
+                ?? throw new ArgumentException("Choose one of the listed portions or units.", nameof(amount));
+            return Scaled(FoodAmount.ToBase(amount.Quantity, portion));
+        }
+
+        if (!EntryUnits(entry).Contains(amount.Unit))
+        {
+            throw new ArgumentException("That unit doesn't fit this entry.", nameof(amount));
+        }
+
+        if (amount.Unit == "serving")
+        {
+            return (null, entry.Amounts().Per100(entry.Quantity!.Value).ForAmount(amount.Quantity));
+        }
+
+        return Unit.TryParse(amount.Unit, out var unit) && FoodBases.TryParse(entry.Basis ?? "", out var basis)
+            ? Scaled(FoodAmount.ToBase(amount.Quantity, unit, basis))
+            : throw new ArgumentException("That unit doesn't fit this entry.", nameof(amount));
+
+        (double?, NutrientAmounts) Scaled(double baseAmount) =>
+            (baseAmount, entry.Amounts().Per100(entry.BaseAmount!.Value).ForAmount(baseAmount));
+    }
+
+    /// <summary>
+    /// Saves an edited entry of the profile's: its meal and day, and either a new amount (<see cref="Rescale"/>) or, for
+    /// a quick add, its name and values. What the edit leaves out stays exactly as logged. An entry moved to another day
+    /// is timed as one newly logged there.
+    /// </summary>
+    /// <exception cref="ArgumentException">The edit doesn't fit the entry.</exception>
+    /// <exception cref="InvalidOperationException">The entry is no longer on this device.</exception>
+    public static async Task UpdateAsync(IPowerSyncDatabase db, string profileId, string id, FoodLogEdit edit, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentException.ThrowIfNullOrEmpty(profileId);
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(clock);
+        CheckMeal(edit.Meal);
+        var label = edit.Values is { } entered ? CheckQuickAdd(entered) : null;
+        await db.WriteTransaction(async tx =>
+        {
+            var entry = await tx.GetOptional<FoodLogEntryRow>(EntrySelect + "WHERE id = ? AND profile_id = ?", [id, profileId]).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("That entry is no longer on this device.");
+            var changes = new List<(string Column, object? Value)>();
+            if (edit.Meal != entry.Meal)
+            {
+                changes.Add(("meal", edit.Meal));
+            }
+
+            if (Day(edit.Date) != entry.LocalDate)
+            {
+                changes.AddRange([("local_date", Day(edit.Date)), ("logged_at", LoggedAt(edit.Date, clock))]);
+            }
+
+            if (edit.Values is { } values)
+            {
+                if (entry.Quantity is not null)
+                {
+                    throw new ArgumentException("Only a quick add's values can be typed in.", nameof(edit));
+                }
+
+                changes.AddRange([("name", label), ("energy", values.Energy), ("protein", values.Protein),
+                    ("carbohydrate", values.Carbohydrate), ("fat", values.Fat)]);
+            }
+
+            if (edit.Amount is { } amount)
+            {
+                var food = entry.FoodId is null
+                    ? null
+                    : (await tx.GetOptional<FoodRow>($"SELECT {FoodLibrary.Columns} FROM foods f WHERE f.id = ? AND f.household_id IS NOT NULL", [entry.FoodId])
+                        .ConfigureAwait(false))?.ToFood();
+                var (baseAmount, amounts) = Rescale(entry, food, amount);
+                changes.AddRange([("quantity", amount.Quantity), ("quantity_unit", amount.Unit ?? "portion"),
+                    ("portion_name", amount.Unit is null ? amount.PortionName : null), ("base_amount", baseAmount),
+                    ("energy", amounts[Nutrient.Energy]), ("protein", amounts[Nutrient.Protein]),
+                    ("carbohydrate", amounts[Nutrient.Carbohydrate]), ("fat", amounts[Nutrient.Fat]), ("nutrients", OtherNutrientsJson(amounts))]);
+            }
+
+            if (changes.Count > 0)
+            {
+                await tx.Execute(
+                    $"UPDATE food_log_entries SET {string.Join(", ", changes.Select(c => c.Column + " = ?"))}, updated_at = ? WHERE id = ? AND profile_id = ?",
+                    [.. changes.Select(c => c.Value), Timestamps.UtcNow(clock), id, profileId]).ConfigureAwait(false);
+            }
+        }).ConfigureAwait(false);
+    }
+
     public static Task DeleteAsync(IPowerSyncDatabase db, string profileId, string id)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -644,6 +894,24 @@ public static class FoodLog
         var zone = clock.LocalTimeZone;
         var noon = date.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Unspecified);
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(noon, zone), TimeSpan.Zero);
+    }
+
+    /// <summary>The quick add's name as stored; throws when its values can't be.</summary>
+    private static string CheckQuickAdd(QuickAddValues entered)
+    {
+        double?[] values = [entered.Energy, entered.Protein, entered.Carbohydrate, entered.Fat];
+        if (values.All(v => v is null))
+        {
+            throw new ArgumentException("Enter calories or at least one macronutrient.");
+        }
+
+        if (values.Any(v => v is { } x && (!double.IsFinite(x) || x < 0 || x > 100000)))
+        {
+            throw new ArgumentException("Calories and macronutrients can't be negative.");
+        }
+
+        var label = string.IsNullOrWhiteSpace(entered.Name) ? "Quick add" : entered.Name.Trim();
+        return label.Length <= 200 ? label : throw new ArgumentException("Keep the name to 200 characters.");
     }
 
     internal static void CheckMeal(string meal)

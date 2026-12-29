@@ -273,4 +273,129 @@ public sealed class FoodTests : AppTestContext
             Assert.Equal("Delete Quick add from lunch?", label.TextContent.Trim());
         }, Wait);
     }
+
+    [Fact]
+    public async Task An_entrys_amount_meal_and_day_are_edited()
+    {
+        var cut = await FoodAsync();
+        await ChangeAsync(cut, "#food-meal", "breakfast");
+        await SaveGranolaAsync(cut);
+        await SubmitAsync(cut, "#log-food");
+        cut.WaitForAssertion(() => cut.Find("[aria-labelledby=meal-breakfast-title] .food-entry"), Wait);
+
+        await ClickAsync(cut, ".food-entry button[aria-label='Edit Granola']");
+        cut.WaitForAssertion(() => Assert.Equal("portion:1 serving", cut.Find("#edit-entry-unit").GetAttribute("value")), Wait);
+        await TypeAsync(cut, "#edit-entry-amount", "3");
+        cut.WaitForAssertion(() => Assert.Contains("Energy 390 kcal", cut.Find("#edit-entry-preview").TextContent, StringComparison.Ordinal), Wait);
+        await ChangeAsync(cut, "#edit-entry-meal", "dinner");
+        await SubmitAsync(cut, "#save-entry");
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("3 × 1 serving", cut.Find("[aria-labelledby=meal-dinner-title]").TextContent, StringComparison.Ordinal);
+            Assert.Contains("390 kcal", cut.Find("#food-totals").TextContent, StringComparison.Ordinal);
+            Assert.Empty(cut.FindAll("#save-entry"));
+        }, Wait);
+
+        await ClickAsync(cut, ".food-entry button[aria-label='Edit Granola']");
+        cut.WaitForAssertion(() => cut.Find("#edit-entry-amount"), Wait);
+        await TypeAsync(cut, "#edit-entry-amount", "some");
+        await SubmitAsync(cut, "#save-entry");
+        cut.WaitForAssertion(() => Assert.Contains("as a number", cut.Find("[role=alert]").TextContent, StringComparison.Ordinal), Wait);
+        await TypeAsync(cut, "#edit-entry-amount", "3");
+        await TypeAsync(cut, "#edit-entry-date", Today.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        await SubmitAsync(cut, "#save-entry");
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".food-entry")), Wait);
+        Assert.Equal(390, Assert.Single(await FoodLog.DayAsync(App.Database.Db, ProfileId, Today.AddDays(-1))).Energy!.Value, 9);
+    }
+
+    [Fact]
+    public async Task A_quick_add_is_edited_in_kilojoules_and_an_untouched_energy_stays_exact()
+    {
+        var cut = await FoodAsync("{\"energy\":\"kJ\"}");
+        await TypeAsync(cut, "#quick-energy", "1000");
+        await SubmitAsync(cut, "#quick-add");
+        cut.WaitForAssertion(() => cut.Find(".food-entry"), Wait);
+        var before = Assert.Single(await FoodLog.DayAsync(App.Database.Db, ProfileId, Today)).Energy;
+
+        await ClickAsync(cut, "button[aria-label='Edit Quick add']");
+        cut.WaitForAssertion(() => Assert.Equal("1000", cut.Find("#edit-entry-energy").GetAttribute("value")), Wait);
+        await TypeAsync(cut, "#edit-entry-name", "Cake");
+        await TypeAsync(cut, "#edit-entry-fat", "12");
+        await SubmitAsync(cut, "#save-entry");
+        cut.WaitForAssertion(() => Assert.Contains("Cake", cut.Find(".food-entry").TextContent, StringComparison.Ordinal), Wait);
+        var entry = Assert.Single(await FoodLog.DayAsync(App.Database.Db, ProfileId, Today));
+        Assert.Equal((before, 12.0), (entry.Energy, entry.Fat!.Value));
+
+        await ClickAsync(cut, "button[aria-label='Edit Cake']");
+        cut.WaitForAssertion(() => cut.Find("#edit-entry-energy"), Wait);
+        await TypeAsync(cut, "#edit-entry-energy", "418.4");
+        await SubmitAsync(cut, "#save-entry");
+        cut.WaitForAssertion(() => Assert.Contains("418 kJ", cut.Find(".food-entry").TextContent, StringComparison.Ordinal), Wait);
+        Assert.Equal(100, Assert.Single(await FoodLog.DayAsync(App.Database.Db, ProfileId, Today)).Energy!.Value, 9);
+    }
+
+    [Fact]
+    public async Task A_household_food_is_edited_and_what_was_logged_from_it_keeps_its_values()
+    {
+        var cut = await FoodAsync();
+        await SaveGranolaAsync(cut);
+        await SubmitAsync(cut, "#log-food");
+        cut.WaitForAssertion(() => cut.Find("button[aria-label='Edit food Granola']"), Wait);
+        var before = Assert.Single(await FoodLibrary.SearchAsync(App.Database.Db, "", 10));
+
+        await ClickAsync(cut, "button[aria-label='Edit food Granola']");
+        cut.WaitForAssertion(() => Assert.Equal("433.3", cut.Find("#edit-food-energy").GetAttribute("value")), Wait);
+        await TypeAsync(cut, "#edit-food-name", "Honey granola");
+        await TypeAsync(cut, "#edit-food-fat", "15");
+        await ClickAsync(cut, "#edit-food-add-portion");
+        cut.WaitForAssertion(() => cut.Find("#edit-food-portion-2"), Wait);
+        await TypeAsync(cut, "#edit-food-portion-2", "1 bowl");
+        await SubmitAsync(cut, "#update-food");
+        cut.WaitForAssertion(() => Assert.Contains("each portion holds", cut.Find("[role=alert]").TextContent, StringComparison.Ordinal), Wait);
+        await TypeAsync(cut, "#edit-food-portion-amount-2", "60");
+        await ClickAsync(cut, "button[aria-label='Remove portion 1']");
+        cut.WaitForAssertion(() => Assert.Equal("1 bowl", cut.Find("#edit-food-portion-1").GetAttribute("value")), Wait);
+        await SubmitAsync(cut, "#update-food");
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Empty(cut.FindAll("#update-food"));
+            Assert.Contains("Honey granola", cut.Find("#food-results").TextContent, StringComparison.Ordinal);
+        }, Wait);
+        var after = Assert.Single(await FoodLibrary.SearchAsync(App.Database.Db, "", 10));
+        Assert.Equal((before.Energy100, before.Protein100, 15.0), (after.Energy100, after.Protein100, after.Fat100!.Value));
+        Assert.Equal([new FoodPortion("1 bowl", 60)], after.ToFood()!.Portions);
+        var entry = Assert.Single(await FoodLog.DayAsync(App.Database.Db, ProfileId, Today));
+        Assert.Equal(("Granola", (double?)null), (entry.Name, entry.Fat));
+    }
+
+    [Fact]
+    public async Task A_household_food_is_deleted_after_confirming_unless_a_recipe_uses_it()
+    {
+        var cut = await FoodAsync();
+        await SaveGranolaAsync(cut);
+        await SubmitAsync(cut, "#log-food");
+        cut.WaitForAssertion(() => cut.Find("button[aria-label='Edit food Granola']"), Wait);
+        var food = Assert.Single(await FoodLibrary.SearchAsync(App.Database.Db, "", 10));
+        var recipe = await Recipes.CreateAsync(App.Database.Db, Household,
+            new Health360.Contracts.Nutrition.RecipeInput("Parfait", 2, null, null, [new(null, food.Id, 100, "g", null)]), App.Clock);
+
+        await ClickAsync(cut, "button[aria-label='Edit food Granola']");
+        cut.WaitForAssertion(() => cut.Find("#delete-food"), Wait);
+        await ClickAsync(cut, "#delete-food");
+        cut.WaitForAssertion(() => cut.Find("#confirm-delete-food"), Wait);
+        await ClickAsync(cut, "#confirm-delete-food");
+        cut.WaitForAssertion(() => Assert.Contains("used in Parfait", cut.Find("[role=alert]").TextContent, StringComparison.Ordinal), Wait);
+        Assert.NotNull(await FoodLibrary.GetAsync(App.Database.Db, food.Id));
+
+        await Recipes.DeleteAsync(App.Database.Db, recipe);
+        await ClickAsync(cut, "#confirm-delete-food");
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Empty(cut.FindAll("#edit-food-form"));
+            Assert.Empty(cut.FindAll("#food-results"));
+            Assert.Contains("Granola", cut.Find(".food-entry").TextContent, StringComparison.Ordinal);
+        }, Wait);
+        Assert.Null(await FoodLibrary.GetAsync(App.Database.Db, food.Id));
+    }
 }
