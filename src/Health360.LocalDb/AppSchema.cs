@@ -448,12 +448,31 @@ public static class AppSchema
         ("incomplete_nutrients", ColumnType.Text),
         ("is_estimate", ColumnType.Integer));
 
+    /// <summary>
+    /// U: a household food or recipe the profile keeps at hand (exactly one of the two ids), with an id derived from both
+    /// (<see cref="Domain.Nutrition.FoodFavorite"/>).
+    /// </summary>
+    public static Table FoodFavoritesTable { get; } = Synced("food_favorites",
+        ("profile_id", ColumnType.Text),
+        ("food_id", ColumnType.Text),
+        ("recipe_id", ColumnType.Text));
+
+    /// <summary>U: one drink of water as entered; the server recomputes <c>volume_ml</c>.</summary>
+    public static Table WaterEntries { get; } = Synced("water_entries",
+        ("profile_id", ColumnType.Text),
+        ("logged_at", ColumnType.Text),
+        ("local_date", ColumnType.Text),
+        ("volume", ColumnType.Real),
+        ("volume_unit", ColumnType.Text),
+        ("volume_ml", ColumnType.Real));
+
     public static IReadOnlyList<Table> Tables { get; } =
         [
             Profiles, Households, HouseholdMembers, SharingGrants, Consents, ReferenceDatasets, MetricDefinitions,
             MeasurementGroups, Measurements, ZoneSets, MetricPinsTable, ProgressPhotos, Exercises, WorkoutTemplates,
             TemplateExercises, WorkoutSessions, CardioEstimates, SessionExercises, SetLogs, TrainingLocations, Programs, ScheduledWorkouts,
             PersonalRecords, Nutrients, Foods, Recipes, RecipeIngredients, FoodLogEntries, NutritionTargets, SavedMeals, SavedMealItems,
+            FoodFavoritesTable, WaterEntries,
             FailedUploadsTable, PhotoUploadsTable, PhotoDeletionsTable, WorkoutState,
         ];
 
@@ -562,6 +581,7 @@ public static class AppSchema
                 "progress_photos", "exercises", "workout_templates", "template_exercises", "workout_sessions",
                 "session_exercises", "set_logs", "cardio_estimates", "training_locations", "programs", "scheduled_workouts", "personal_records",
                 "foods", "recipes", "recipe_ingredients", "food_log_entries", "nutrition_targets", "saved_meals", "saved_meal_items",
+                "food_favorites", "water_entries",
             ],
             StringComparer.Ordinal);
 

@@ -49,6 +49,23 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
 
     public Task<List<FoodRow>> RecentAsync() => FoodLibrary.RecentAsync(db, RequireProfile(), 8);
 
+    public Task<List<FoodRow>> FavoriteFoodsAsync() => FoodFavorites.FoodsAsync(db, RequireProfile());
+
+    public Task<List<RecipeRow>> FavoriteRecipesAsync() => FoodFavorites.RecipesAsync(db, RequireProfile());
+
+    public Task SetFavoriteFoodAsync(string foodId, bool favorite) => FoodFavorites.SetFoodAsync(db, RequireProfile(), foodId, favorite, clock);
+
+    public Task SetFavoriteRecipeAsync(string recipeId, bool favorite) => FoodFavorites.SetRecipeAsync(db, RequireProfile(), recipeId, favorite, clock);
+
+    /// <summary>The water logged on a day, now and after every change.</summary>
+    public IAsyncEnumerable<List<WaterEntryRow>> WatchWater(DateOnly date, CancellationToken cancellationToken) =>
+        WaterLog.WatchDay(db, RequireProfile(), date, cancellationToken);
+
+    /// <summary>Logs water; throws <see cref="ArgumentException"/> for a volume that can't be stored.</summary>
+    public Task<string> AddWaterAsync(DateOnly date, double volume, string unit) => WaterLog.AddAsync(db, RequireProfile(), date, volume, unit, clock);
+
+    public Task DeleteWaterAsync(string entryId) => WaterLog.DeleteAsync(db, RequireProfile(), entryId);
+
     public Task<FoodRow?> FoodAsync(string id) => FoodLibrary.GetAsync(db, id);
 
     public Task<string> LogAsync(
@@ -75,6 +92,10 @@ public sealed class FoodService(PowerSyncDatabase db, ProfileService profiles, I
         FoodLog.LogRecipeAsync(db, RequireProfile(), recipeId, meal, date, quantity, unit, clock);
 
     public Task UpdateEntryAsync(string entryId, FoodLogEdit edit) => FoodLog.UpdateAsync(db, RequireProfile(), entryId, edit, clock);
+
+    /// <summary>Copies entries to a day, into one meal or, when <paramref name="meal"/> is null, each into its own (<see cref="FoodLog.CopyAsync"/>).</summary>
+    public Task<IReadOnlyList<string>> CopyEntriesAsync(IReadOnlyList<string> entryIds, DateOnly date, string? meal) =>
+        FoodLog.CopyAsync(db, RequireProfile(), entryIds, date, meal, clock);
 
     public Task DeleteAsync(string entryId) => FoodLog.DeleteAsync(db, RequireProfile(), entryId);
 

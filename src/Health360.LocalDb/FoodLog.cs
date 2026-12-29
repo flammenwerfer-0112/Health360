@@ -268,19 +268,23 @@ public static class FoodLibrary
     /// <summary>The longest query searched: a food's name is at most 200 characters. Every word of it is matched.</summary>
     public const int MaxQueryLength = 200;
 
-    /// <summary>The foods this profile logged most recently that are still on this device, newest first.</summary>
+    /// <summary>
+    /// The foods this profile logged most recently that are still on this device, newest first, leaving out its
+    /// favorites, which are listed on their own (<see cref="FoodFavorites"/>).
+    /// </summary>
     public static Task<List<FoodRow>> RecentAsync(IPowerSyncDatabase db, string profileId, int limit)
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.GetAll<FoodRow>(
             $"SELECT {Columns} FROM foods f JOIN (SELECT food_id, max({WorkoutLog.Instant("logged_at")}) AS last FROM food_log_entries " +
             "WHERE profile_id = ? AND food_id IS NOT NULL GROUP BY food_id) r ON r.food_id = f.id " +
-            "WHERE f.household_id IS NOT NULL ORDER BY r.last DESC, f.id LIMIT ?",
-            [profileId, limit]);
+            "WHERE f.household_id IS NOT NULL " +
+            "AND f.id NOT IN (SELECT food_id FROM food_favorites WHERE profile_id = ? AND food_id IS NOT NULL) ORDER BY r.last DESC, f.id LIMIT ?",
+            [profileId, profileId, limit]);
     }
 
     /// <summary>
-    /// Fires now and after every change to what the Food tab offers: the profile's households and saved meals, the household foods and recipes,
+    /// Fires now and after every change to what the Food tab offers: the profile's households, saved meals and favorites, the household foods and recipes,
     /// whether written here or synced from another device. The caller reloads its choices.
     /// </summary>
     public static IAsyncEnumerable<List<WorkoutLog.ChangeStamp>> WatchChoices(PowerSyncDatabase db, string profileId, CancellationToken cancellationToken)
@@ -293,8 +297,9 @@ public static class FoodLibrary
             "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM recipes) || " +
             "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM recipe_ingredients) || " +
             "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM saved_meals WHERE profile_id = ?) || " +
-            "(SELECT count(*) || ':' || coalesce(max(updated_at), '') FROM saved_meal_items WHERE profile_id = ?) AS Stamp",
-            [profileId, profileId, profileId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
+            "(SELECT count(*) || ':' || coalesce(max(updated_at), '') || ';' FROM saved_meal_items WHERE profile_id = ?) || " +
+            "(SELECT count(*) || ':' || coalesce(max(updated_at), '') FROM food_favorites WHERE profile_id = ?) AS Stamp",
+            [profileId, profileId, profileId, profileId], new SQLWatchOptions { Signal = cancellationToken, TriggerImmediately = true });
     }
 
     public static Task<FoodRow?> GetAsync(IPowerSyncDatabase db, string id)
@@ -496,6 +501,9 @@ public static class FoodLog
 
     /// <summary>The <c>entry_method</c> of a food found by its barcode.</summary>
     public const string BarcodeEntry = "barcode";
+
+    /// <summary>The <c>entry_method</c> of an entry copied from another meal or day.</summary>
+    public const string CopyEntry = "copy";
 
     /// <summary>The units an amount may be entered in, for a food per 100 g or per 100 ml (the database's list).</summary>
     public static IReadOnlyList<string> UnitsFor(FoodBasis basis) => basis == FoodBasis.Mass
@@ -856,6 +864,89 @@ public static class FoodLog
                     [.. changes.Select(c => c.Value), Timestamps.UtcNow(clock), id, profileId]).ConfigureAwait(false);
             }
         }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Copies the profile's entries <paramref name="entryIds"/>, in that order, to <paramref name="date"/>: into
+    /// <paramref name="meal"/>, or each into its own meal when it is null (a whole day). A copy is a new entry with the
+    /// original's name, amount and nutrient snapshot, so it works offline and holds what was logged even if the food or
+    /// recipe has changed or gone since. All are copied or none. Returns the new entries' ids.
+    /// </summary>
+    /// <exception cref="ArgumentException">There is nothing to copy, or an entry is already in that meal on that day.</exception>
+    /// <exception cref="InvalidOperationException">An entry is no longer on this device.</exception>
+    public static async Task<IReadOnlyList<string>> CopyAsync(
+        IPowerSyncDatabase db, string profileId, IReadOnlyList<string> entryIds, DateOnly date, string? meal, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentException.ThrowIfNullOrEmpty(profileId);
+        ArgumentNullException.ThrowIfNull(entryIds);
+        ArgumentNullException.ThrowIfNull(clock);
+        if (meal is not null)
+        {
+            CheckMeal(meal);
+        }
+
+        if (entryIds.Count == 0)
+        {
+            throw new ArgumentException("There is nothing to copy.");
+        }
+
+        var ids = new List<string>();
+        await db.WriteTransaction(async tx =>
+        {
+            var loggedAt = await NextLoggedAtAsync(tx, profileId, date, clock).ConfigureAwait(false);
+            var now = Timestamps.UtcNow(clock);
+            foreach (var entryId in entryIds)
+            {
+                var entry = await tx.GetOptional<FoodLogEntryRow>(EntrySelect + "WHERE id = ? AND profile_id = ?", [entryId, profileId]).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("Some of these entries are no longer on this device.");
+                var into = meal ?? entry.Meal;
+                if (entry.LocalDate == Day(date) && entry.Meal == into)
+                {
+                    throw new ArgumentException(meal is null ? "Choose another day to copy to." : "Choose another day or meal to copy to.");
+                }
+
+                var id = ExerciseLibrary.NewId(clock);
+                await tx.Execute(
+                    "INSERT INTO food_log_entries (id, profile_id, logged_at, local_date, meal, entry_method, food_id, recipe_id, name, brand, quantity, " +
+                    "quantity_unit, portion_name, basis, base_amount, energy, protein, carbohydrate, fat, nutrients, incomplete_nutrients, is_estimate, " +
+                    "created_at, updated_at) " +
+                    "SELECT ?, profile_id, ?, ?, ?, ?, food_id, recipe_id, name, brand, quantity, quantity_unit, portion_name, basis, base_amount, " +
+                    "energy, protein, carbohydrate, fat, coalesce(nutrients, '{}'), coalesce(incomplete_nutrients, '[]'), coalesce(is_estimate, 0), ?, ? " +
+                    "FROM food_log_entries WHERE id = ? AND profile_id = ?",
+                    [id, Timestamps.Utc(loggedAt.AddMilliseconds(ids.Count)), Day(date), into, CopyEntry, now, now, entryId, profileId]).ConfigureAwait(false);
+                ids.Add(id);
+            }
+        }).ConfigureAwait(false);
+        return ids;
+    }
+
+    /// <summary>
+    /// When the first of several entries added together to <paramref name="date"/> is logged; the caller puts the rest a
+    /// millisecond apart, so the day lists them in their order. It is after everything already logged that day: on another
+    /// day every logging starts at noon, so adding the same meal twice there would otherwise interleave the two.
+    /// </summary>
+    internal static async Task<DateTimeOffset> NextLoggedAtAsync(ITransaction tx, string profileId, DateOnly date, TimeProvider clock)
+    {
+        var loggedAt = LoggedAtInstant(date, clock);
+        var latest = await tx.GetOptional<LoggedAtOnly>(
+            "SELECT logged_at AS LoggedAt FROM food_log_entries WHERE profile_id = ? AND local_date = ? " +
+            $"ORDER BY {WorkoutLog.Instant("logged_at")} DESC LIMIT 1", [profileId, Day(date)]).ConfigureAwait(false);
+        return latest?.LoggedAt is { } text
+            && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var last)
+            && last >= loggedAt
+            ? last.AddMilliseconds(1)
+            : loggedAt;
+    }
+
+    private sealed class LoggedAtOnly : IFromRow<LoggedAtOnly>
+    {
+        public string? LoggedAt { get; set; }
+
+        public static LoggedAtOnly FromRow(IQueryRow row) => new()
+        {
+            LoggedAt = row.GetStringOrNull("LoggedAt"),
+        };
     }
 
     public static Task DeleteAsync(IPowerSyncDatabase db, string profileId, string id)

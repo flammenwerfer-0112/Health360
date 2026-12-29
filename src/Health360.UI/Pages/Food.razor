@@ -64,11 +64,30 @@
                 {
                     <p class="muted small">"At least": some entries don't list that value, so the total counts only those that do.</p>
                 }
+                @if (copying == WholeDay)
+                {
+                    <form class="form" id="copy-form" @onsubmit="() => CopyAsync(entries)" @onsubmit:preventDefault>
+                        <div class="field">
+                            <label for="copy-date">Copy all @entries.Count to</label>
+                            <input id="copy-date" type="date" @bind="copyDate" @bind:event="oninput" />
+                        </div>
+                        <p class="muted small">Each entry keeps its meal and values. Water isn't copied.</p>
+                        <div class="inline">
+                            <button type="submit" class="primary" id="copy" disabled="@busy">Copy day</button>
+                            <button type="button" class="secondary" @onclick="() => copying = null">Cancel</button>
+                        </div>
+                    </form>
+                }
+                else
+                {
+                    <button type="button" class="secondary" id="copy-day" @onclick="() => StartCopying(WholeDay)">Copy day</button>
+                }
             }
         </section>
 
         <TargetsCard Total="@DayTotal" IsToday="@(date == Foods.Today)" />
         <MicronutrientPanel Date="@date" DayEntries="@(loaded && !readFailed ? entries : null)" DayFailed="@readFailed" />
+        <WaterCard Date="@date" />
 
         @foreach (var meal in FoodLog.Meals)
         {
@@ -124,10 +143,36 @@
                         </div>
                     </form>
                 }
+                else if (copying == meal)
+                {
+                    <form class="form" id="copy-form" @onsubmit="() => CopyAsync(mealEntries)" @onsubmit:preventDefault>
+                        <div class="field">
+                            <label for="copy-date">Copy these @mealEntries.Count to</label>
+                            <input id="copy-date" type="date" @bind="copyDate" @bind:event="oninput" />
+                        </div>
+                        <div class="field">
+                            <label for="copy-meal">In</label>
+                            <select id="copy-meal" @bind="copyMeal">
+                                @foreach (var mealCode in FoodLog.Meals)
+                                {
+                                    <option value="@mealCode">@MealName(mealCode)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="inline">
+                            <button type="submit" class="primary" id="copy" disabled="@busy">Copy meal</button>
+                            <button type="button" class="secondary" @onclick="() => copying = null">Cancel</button>
+                        </div>
+                    </form>
+                }
                 else
                 {
-                    <button type="button" class="secondary" id="@($"save-meal-{meal}")" disabled="@mealSaving" aria-label="@($"Save {MealName(meal).ToLowerInvariant()} as a meal")"
-                            @onclick="() => StartSavingMeal(meal)">Save as meal</button>
+                    <div class="inline">
+                        <button type="button" class="secondary" id="@($"save-meal-{meal}")" disabled="@mealSaving" aria-label="@($"Save {MealName(meal).ToLowerInvariant()} as a meal")"
+                                @onclick="() => StartSavingMeal(meal)">Save as meal</button>
+                        <button type="button" class="secondary" id="@($"copy-meal-{meal}")" disabled="@mealSaving" aria-label="@($"Copy {MealName(meal).ToLowerInvariant()}")"
+                                @onclick="() => StartCopying(meal)">Copy meal</button>
+                    </div>
                 }
             </section>
         }
@@ -196,6 +241,37 @@
             {
                 <LabelScan Fill="FillFromLabel" Disabled="busy" />
             }
+            @if (FavoritesShown)
+            {
+                <p class="muted small">Favorites</p>
+                <ul class="measurement-list" id="favorite-results">
+                    @foreach (var row in favoriteFoods)
+                    {
+                        <li class="measurement">
+                            <span class="measurement-text"><span>@row.Name@(row.Brand is null ? "" : $" ({row.Brand})")</span>
+                                <span class="muted small">@Per100Text(row)</span></span>
+                            <div class="inline">
+                                <button type="button" class="secondary" aria-label="@($"Choose {row.Name}")" @onclick="() => ChooseAsync(row.Id)">Choose</button>
+                                <button type="button" class="secondary" disabled="@busy" aria-label="@($"Edit food {row.Name}")" @onclick="() => EditFoodAsync(row.Id)">Edit</button>
+                                <button type="button" class="secondary" disabled="@busy" aria-label="@(IsFavoriteFood(row.Id) ? $"Remove {row.Name} from favorites" : $"Add {row.Name} to favorites")"
+                                        @onclick="() => ToggleFavoriteFoodAsync(row)">@(IsFavoriteFood(row.Id) ? "★" : "☆")</button>
+                            </div>
+                        </li>
+                    }
+                    @foreach (var recipe in favoriteRecipes)
+                    {
+                        <li class="measurement">
+                            <span class="measurement-text"><span>@recipe.Name</span>
+                                <span class="muted small">Recipe · @ServingsText(recipe.Servings)</span></span>
+                            <div class="inline">
+                                <button type="button" class="secondary" aria-label="@($"Choose recipe {recipe.Name}")" @onclick="() => ChooseRecipeAsync(recipe.Id)">Choose</button>
+                                <button type="button" class="secondary" disabled="@busy" aria-label="@(IsFavoriteRecipe(recipe.Id) ? $"Remove {recipe.Name} from favorites" : $"Add {recipe.Name} to favorites")"
+                                        @onclick="() => ToggleFavoriteRecipeAsync(recipe)">@(IsFavoriteRecipe(recipe.Id) ? "★" : "☆")</button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
             @if (results.Count > 0)
             {
                 <p class="muted small">@(string.IsNullOrWhiteSpace(query) ? "Recently logged" : "Matching foods")</p>
@@ -208,21 +284,27 @@
                             <div class="inline">
                                 <button type="button" class="secondary" aria-label="@($"Choose {row.Name}")" @onclick="() => ChooseAsync(row.Id)">Choose</button>
                                 <button type="button" class="secondary" disabled="@busy" aria-label="@($"Edit food {row.Name}")" @onclick="() => EditFoodAsync(row.Id)">Edit</button>
+                                <button type="button" class="secondary" disabled="@busy" aria-label="@(IsFavoriteFood(row.Id) ? $"Remove {row.Name} from favorites" : $"Add {row.Name} to favorites")"
+                                        @onclick="() => ToggleFavoriteFoodAsync(row)">@(IsFavoriteFood(row.Id) ? "★" : "☆")</button>
                             </div>
                         </li>
                     }
                 </ul>
             }
-            @if (recipeResults.Count > 0)
+            @if (RecipesShown.Count > 0)
             {
                 <p class="muted small">@(string.IsNullOrWhiteSpace(query) ? "Your recipes" : "Matching recipes")</p>
                 <ul class="measurement-list" id="recipe-results">
-                    @foreach (var recipe in recipeResults)
+                    @foreach (var recipe in RecipesShown)
                     {
                         <li class="measurement">
                             <span class="measurement-text"><span>@recipe.Name</span>
                                 <span class="muted small">Recipe · @ServingsText(recipe.Servings)</span></span>
-                            <button type="button" class="secondary" aria-label="@($"Choose recipe {recipe.Name}")" @onclick="() => ChooseRecipeAsync(recipe.Id)">Choose</button>
+                            <div class="inline">
+                                <button type="button" class="secondary" aria-label="@($"Choose recipe {recipe.Name}")" @onclick="() => ChooseRecipeAsync(recipe.Id)">Choose</button>
+                                <button type="button" class="secondary" disabled="@busy" aria-label="@(IsFavoriteRecipe(recipe.Id) ? $"Remove {recipe.Name} from favorites" : $"Add {recipe.Name} to favorites")"
+                                        @onclick="() => ToggleFavoriteRecipeAsync(recipe)">@(IsFavoriteRecipe(recipe.Id) ? "★" : "☆")</button>
+                            </div>
                         </li>
                     }
                 </ul>
@@ -444,6 +526,27 @@
     private LoggableFood? chosen;
     private List<RecipeRow> recipeResults = [];
     private RecipeDetail? chosenRecipe;
+
+    // The profile's favorites on this device. They are listed on their own while the search is empty; search results
+    // only mark them.
+    private List<FoodRow> favoriteFoods = [];
+    private List<RecipeRow> favoriteRecipes = [];
+
+    private bool FavoritesShown => string.IsNullOrWhiteSpace(query) && favoriteFoods.Count + favoriteRecipes.Count > 0;
+
+    private bool IsFavoriteFood(string id) => favoriteFoods.Any(f => f.Id == id);
+
+    private bool IsFavoriteRecipe(string id) => favoriteRecipes.Any(r => r.Id == id);
+
+    /// <summary>The recipes listed, less those just above under Favorites (the recent foods leave theirs out when read).</summary>
+    private IReadOnlyList<RecipeRow> RecipesShown =>
+        string.IsNullOrWhiteSpace(query) ? [.. recipeResults.Where(r => !IsFavoriteRecipe(r.Id))] : recipeResults;
+
+    // What is being copied: a meal's code, the whole day, or nothing; and where to.
+    private const string WholeDay = "day";
+    private string? copying;
+    private DateOnly? copyDate;
+    private string copyMeal = "breakfast";
     private IReadOnlyList<SavedMeal> savedMealResults = [];
 
     // The meal whose entries are being saved as a saved meal, and the name typed for it; the saved meal awaiting a
@@ -559,6 +662,7 @@
         entries = []; total = NutrientTotal.Empty; results = []; chosen = null; editingFood = null; households = [];
         catalogueResults = []; catalogueNote = null; catalogueSearched = false;
         recipeResults = []; chosenRecipe = null;
+        favoriteFoods = []; favoriteRecipes = [];
         savedMealResults = []; savingMeal = confirmDeleteMeal = null; savedMealName = "";
         barcodeResults = []; barcodeNote = null; barcode = "";
         query = amount = quickName = quickEnergy = quickProtein = quickCarbohydrate = quickFat = "";
@@ -613,7 +717,7 @@
     {
         StopWatching();
         loaded = readFailed = false;
-        confirmDelete = editingEntry = savingMeal = null;
+        confirmDelete = editingEntry = savingMeal = copying = null;
         // Nothing of the previous day stays on screen (or deletable) while this one loads.
         entries = [];
         total = NutrientTotal.Empty;
@@ -683,8 +787,11 @@
             var nextResults = string.IsNullOrWhiteSpace(asked) ? await Foods.RecentAsync() : await Foods.SearchAsync(asked);
             var nextRecipes = await Foods.SearchRecipesAsync(asked);
             var nextSaved = await Foods.SearchSavedMealsAsync(asked);
+            var nextFavoriteFoods = await Foods.FavoriteFoodsAsync();
+            var nextFavoriteRecipes = await Foods.FavoriteRecipesAsync();
             if (started != generation) return;
             households = nextHouseholds;
+            (favoriteFoods, favoriteRecipes) = (nextFavoriteFoods, nextFavoriteRecipes);
             // Matches for text the user has since changed stay out: the search for the new text owns the list.
             if (asked == query) (results, recipeResults, savedMealResults) = (nextResults, nextRecipes, nextSaved);
             choicesFailed = false;
@@ -1289,8 +1396,56 @@
         // A save in progress owns the draft until it finishes, so its completion can't close a newer one.
         if (mealSaving) return;
         error = status = null;
+        copying = null;
         savingMeal = mealCode;
         savedMealName = MealName(mealCode);
+    }
+
+    /// <summary>Opens the copy form for a meal or the whole day: to today from another day, or from today to tomorrow.</summary>
+    private void StartCopying(string what)
+    {
+        if (mealSaving) return;
+        error = status = null;
+        savingMeal = null;
+        copying = what;
+        copyDate = date == Foods.Today ? date.AddDays(1) : Foods.Today;
+        copyMeal = what == WholeDay ? copyMeal : what;
+    }
+
+    /// <summary>Copies the entries as shown, in their order, to the chosen day, and meal unless it is the whole day.</summary>
+    private Task CopyAsync(IReadOnlyList<FoodLogEntryRow> shown) => RunAsync(async () =>
+    {
+        var what = copying;
+        var to = copyDate ?? throw new ArgumentException("Choose the day to copy to.");
+        var into = what == WholeDay ? null : copyMeal;
+        await Foods.CopyEntriesAsync([.. shown.Select(e => e.Id)], to, into);
+        if (!Current) return;
+        if (copying == what) copying = null;
+        var items = shown.Count == 1 ? "1 entry" : $"{shown.Count} entries";
+        status = $"Copied {items} to {(into is null ? "" : MealName(into).ToLowerInvariant() + " on ")}" +
+            $"{to.ToString("dddd, d MMMM", CultureInfo.CurrentCulture)}. Saved on this device, ready to sync.";
+    });
+
+    private Task ToggleFavoriteFoodAsync(FoodRow food) => RunAsync(async () =>
+    {
+        var favorite = !IsFavoriteFood(food.Id);
+        await Foods.SetFavoriteFoodAsync(food.Id, favorite);
+        await ShowFavoriteAsync(food.Name, favorite);
+    });
+
+    private Task ToggleFavoriteRecipeAsync(RecipeRow recipe) => RunAsync(async () =>
+    {
+        var favorite = !IsFavoriteRecipe(recipe.Id);
+        await Foods.SetFavoriteRecipeAsync(recipe.Id, favorite);
+        await ShowFavoriteAsync(recipe.Name, favorite);
+    });
+
+    private async Task ShowFavoriteAsync(string name, bool favorite)
+    {
+        if (!Current) return;
+        await LoadChoicesAsync();
+        if (!Current) return;
+        status = favorite ? $"Added {name} to your favorites." : $"Removed {name} from your favorites.";
     }
 
     /// <summary>Saves the meal's entries as shown, in their order, as a saved meal.</summary>
@@ -1539,8 +1694,8 @@
 
     private static string AmountText(FoodLogEntryRow entry)
     {
-        // Only a quick add has no amount; one logged again from a saved meal is still one.
-        if (entry.Quantity is not { } quantity) return entry.EntryMethod is "quick_add" or SavedMeals.SavedMealEntry ? "Quick add" : "";
+        // Only a quick add has no amount; one logged again from a saved meal, or copied, is still one.
+        if (entry.Quantity is not { } quantity) return entry.EntryMethod is "quick_add" or SavedMeals.SavedMealEntry or FoodLog.CopyEntry ? "Quick add" : "";
         var number = quantity.ToString("0.##", CultureInfo.CurrentCulture);
         return entry.QuantityUnit switch
         {

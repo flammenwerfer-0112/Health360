@@ -340,6 +340,7 @@ classDiagram
         Measurements, MetricPins, ProgressPhotos
         WorkoutPlans, WorkoutLog, CardioLog
         FoodLibrary, FoodLog, Recipes, SavedMeals
+        FoodFavorites, WaterLog
     }
 
     LocalDatabase --> SupabaseConnector
@@ -759,6 +760,8 @@ erDiagram
     profiles ||--o| nutrition_targets : "sets"
     profiles ||--o{ saved_meals : "saves"
     saved_meals ||--o{ saved_meal_items : "holds"
+    profiles ||--o{ food_favorites : "marks"
+    profiles ||--o{ water_entries : "logs"
 
     foods {
         uuid id PK
@@ -782,13 +785,25 @@ erDiagram
         jsonb nutrients "snapshot"
         jsonb incomplete_nutrients
     }
+    food_favorites {
+        uuid id PK "derived"
+        uuid food_id "or recipe_id"
+        uuid recipe_id
+    }
+    water_entries {
+        uuid id PK
+        date local_date
+        float volume
+        text volume_unit
+        float volume_ml
+    }
     nutrients {
         text code UK
         text unit
     }
 ```
 
-A log entry or saved-meal item is a snapshot: it has no foreign key to a food or recipe, so editing or deleting those never changes history. `nutrients` is the catalogue of codes used as keys in the nutrient maps.
+A log entry or saved-meal item is a snapshot: it has no foreign key to a food or recipe, so editing or deleting those never changes history. A favorite has none either: one whose food or recipe is gone is not listed. `nutrients` is the catalogue of codes used as keys in the nutrient maps.
 
 ## Sync streams
 
@@ -800,7 +815,7 @@ flowchart LR
         m1["profiles, consents, sharing_grants"]
         m2["measurement_groups, measurements,<br/>zone_sets, metric_pins, progress_photos"]
         m3["workout_templates, template_exercises,<br/>workout_sessions, session_exercises, set_logs,<br/>cardio_estimates, programs,<br/>scheduled_workouts, personal_records"]
-        m4["food_log_entries, nutrition_targets,<br/>saved_meals, saved_meal_items"]
+        m4["food_log_entries, nutrition_targets,<br/>saved_meals, saved_meal_items,<br/>food_favorites, water_entries"]
     end
     subgraph household["household: rows of my households"]
         h1["households, household_members"]
